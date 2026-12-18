@@ -5,14 +5,42 @@ import type {
 } from "lumiverse-spindle-types";
 import {
   buildPersonaExpressionPrompt,
+  normalizeExpressionLabel,
   resolveExpressionLabel,
 } from "../shared/expression-matcher";
 import {
   COUNCIL_EXPRESSION_TOOL_NAME,
   getOrCreateChatState,
   getOrCreatePersonaData,
+  type PersonaExpressionItem,
   type PersonaStudioUserStore,
 } from "../shared/types";
+
+export function renameExpression(
+  store: PersonaStudioUserStore, personaId: string, expr: PersonaExpressionItem, name: string,
+): string | null {
+  const data = store.personas[personaId];
+  const label = normalizeExpressionLabel(name);
+  if (!label) return "Include a letter or number in the expression name.";
+  if (data.expressions.some(other => other.id !== expr.id && other.label.toLowerCase() === label)) {
+    return `The expression “${label}” already exists.`;
+  }
+  const previous = expr.label;
+  expr.label = label;
+  expr.displayName = name.trim();
+  if (previous === label) return null;
+  if (data.expressionConfig.fallbackLabel === previous) data.expressionConfig.fallbackLabel = label;
+  for (const chat of Object.values(store.chats)) {
+    if (chat.activeExpressionByPersona[personaId] === previous) chat.activeExpressionByPersona[personaId] = label;
+    if (chat.queuedNextExpressionByPersona[personaId] === previous) chat.queuedNextExpressionByPersona[personaId] = label;
+    for (const stamp of Object.values(chat.messageVisuals)) {
+      if (stamp.personaId === personaId && stamp.expressionLabel === previous && stamp.expressionImageId === expr.imageId) {
+        stamp.expressionLabel = label;
+      }
+    }
+  }
+  return null;
+}
 
 export function extractQuietGenerationText(raw: unknown): string {
   if (typeof raw === "string") return raw;

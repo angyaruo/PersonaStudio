@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { PersonaDTO, SpindleManifest } from "lumiverse-spindle-types";
 import { createSpindleBackendBench } from "../bench/backend/mock-spindle-host";
+import { receiveImagePart } from "../src/backend/image-transfer";
 import {
   COUNCIL_EXPRESSION_TOOL_NAME,
   type BackendToFrontendMessage,
@@ -49,6 +50,21 @@ function getLatestSnapshot(
 }
 
 describe("Persona Studio Backend — all 6 features, permissions & multi-user isolation", () => {
+  test("split uploads reject missing or mixed parts across sessions and users", () => {
+    const first = {
+      type: "ps:upload:part", destination: "gallery", personaId: "aria", transferId: "t1",
+      filename: "face.png", data: "data:image/png;base64,", index: 0, last: false,
+    } as const;
+    const last = { ...first, data: "AQ==", index: 1, last: true };
+    expect(receiveImagePart("alice", "one", first)).toBeNull();
+    expect(() => receiveImagePart("bob", "one", last)).toThrow();
+    expect(() => receiveImagePart("alice", "two", last)).toThrow();
+    expect(() => receiveImagePart("alice", "one", { ...last, index: 2 })).toThrow();
+    expect(() => receiveImagePart("alice", "one", { ...last, personaId: "lyra" })).toThrow();
+    expect(receiveImagePart("alice", "one", last)).toBe(first.data + last.data);
+    expect(() => receiveImagePart("alice", "one", last)).toThrow();
+  });
+
   test("Features 1 & 2: Persona Image Gallery + Direct Alternate Avatars + Promote workflows", async () => {
     const bench = createSpindleBackendBench({
       manifest,
@@ -293,6 +309,21 @@ describe("Persona Studio Backend — all 6 features, permissions & multi-user is
     expect(snap.store.chats["chat-1"].activeExpressionByPersona["p-aria"]).toBe("blush");
     expect(snap.store.chats["chat-1"].messageVisuals["msg-user-2"]?.expressionLabel).toBe("blush");
     expect(await bench.resolveMacro("persona_expression")).toBe("blush");
+
+    const sprite = snap.store.personas["p-aria"].expressions.find(e => e.label === "blush")!;
+    await bench.deliverFrontendMessage({
+      type: "ps:expr:update_config", personaId: "p-aria", patch: { fallbackLabel: "blush" },
+    }, "user-alice", "sess-1");
+    const rename = { type: "ps:expr:rename", personaId: "p-aria", expressionId: sprite.id };
+    await bench.deliverFrontendMessage({ ...rename, label: "HAPPY" }, "user-alice", "sess-1");
+    expect(bench.sentToFrontend.at(-1)?.payload).toMatchObject({ type: "ps:error" });
+    await bench.deliverFrontendMessage({ ...rename, label: "Very Shy" }, "user-alice", "sess-1");
+    snap = getLatestSnapshot(bench.sentToFrontend, "user-alice");
+    expect(snap.store.personas["p-aria"].expressionConfig.fallbackLabel).toBe("very_shy");
+    expect(snap.store.chats["chat-1"].messageVisuals["msg-user-2"]).toMatchObject({
+      expressionImageId: sprite.imageId, expressionLabel: "very_shy",
+    });
+    expect(await bench.resolveMacro("persona_expression")).toBe("very_shy");
 
     // Council tool invocation (with spoofed args.userId which must be ignored!)
     expect(bench.registeredTools.has(COUNCIL_EXPRESSION_TOOL_NAME)).toBe(true);

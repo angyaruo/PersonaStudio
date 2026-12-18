@@ -27,6 +27,8 @@ import {
 } from "../shared/types";
 import { openBoxStudioModal, type BoxStudioModalController } from "./box-studio-modal";
 import { mountRegexEditor, regexDraft } from "./regex-editor";
+import type { ImageUploads } from "./image-uploads";
+import { editableThumbnail } from "./rename-image";
 import type { StudioTabId } from "./chat-integration";
 import {
   avatarInheritanceControl,
@@ -56,6 +58,7 @@ import {
 } from "./styles";
 
 export interface StudioPanelCallbacks {
+  uploads: ImageUploads;
   getSnapshot: () => PersonaStudioSnapshot | null;
   getModelsForConnection: (connectionId: string) => Array<{ id: string; label: string }>;
   send: (msg: FrontendToBackendMessage) => void;
@@ -314,18 +317,7 @@ export function createStudioPanel(
           className: "ps-btn ps-btn-primary",
           text: "+ Upload Gallery Images",
           attrs: { type: "button", "data-ps-upload-gallery": "true" },
-          onClick: async () => {
-            const files = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
-            if (files.length === 0) return;
-            callbacks.send({
-              type: "ps:gallery:upload",
-              personaId: persona.id,
-              items: files.map((f) => ({
-                dataUrl: uint8ArrayToDataUrl(f.bytes, f.mimeType),
-                filename: f.name,
-              })),
-            });
-          },
+          onClick: () => callbacks.uploads.pick("gallery", persona.id),
         }),
         el("button", {
           className: galleryFavoritesOnly ? "ps-btn ps-btn-primary" : "ps-btn",
@@ -339,6 +331,7 @@ export function createStudioPanel(
       ]),
     );
 
+    section.appendChild(callbacks.uploads.status("gallery", persona.id));
     const items = galleryFavoritesOnly ? data.gallery.filter((g) => g.favorite) : data.gallery;
     if (items.length === 0) {
       section.appendChild(
@@ -354,11 +347,7 @@ export function createStudioPanel(
     for (const item of items) {
       grid.appendChild(
         el("div", { className: "ps-thumb-card", attrs: { "data-ps-studio-gallery": item.id } }, [
-          el("img", {
-            className: "ps-thumb-img",
-            attrs: { src: imageUrlFromId(item.imageId), alt: item.title },
-          }),
-          el("strong", { text: item.title }),
+          ...editableThumbnail(item, persona.id, callbacks),
           item.caption ? el("span", { className: "ps-subtitle", text: item.caption }) : null,
           el("div", { className: "ps-row" }, [
             el("button", {
@@ -708,18 +697,7 @@ export function createStudioPanel(
           className: "ps-btn ps-btn-primary",
           text: "+ Upload Expressions (Batch)",
           attrs: { type: "button", "data-ps-upload-exprs": "true" },
-          onClick: async () => {
-            const files = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
-            if (files.length === 0) return;
-            callbacks.send({
-              type: "ps:expr:upload_batch",
-              personaId: persona.id,
-              items: files.map((f) => ({
-                dataUrl: uint8ArrayToDataUrl(f.bytes, f.mimeType),
-                filename: f.name,
-              })),
-            });
-          },
+          onClick: () => callbacks.uploads.pick("expressions", persona.id),
         }),
         chatId && data.expressions.length > 0 && snapshot.grantedPermissions.includes("generation")
           ? el("button", {
@@ -738,6 +716,7 @@ export function createStudioPanel(
       ]),
     );
 
+    section.appendChild(callbacks.uploads.status("expressions", persona.id));
     if (data.expressions.length === 0) {
       section.appendChild(
         el("div", {
@@ -752,11 +731,7 @@ export function createStudioPanel(
     for (const expr of data.expressions) {
       grid.appendChild(
         el("div", { className: "ps-thumb-card", attrs: { "data-ps-studio-expr": expr.label } }, [
-          el("img", {
-            className: "ps-thumb-img",
-            attrs: { src: imageUrlFromId(expr.imageId), alt: expr.label },
-          }),
-          el("strong", { text: expr.label }),
+          ...editableThumbnail(expr, persona.id, callbacks),
           el("div", { className: "ps-row" }, [
             chatId && avatar === "live"
               ? liveExpressionButton(chatId, persona.id, expr.label,

@@ -5,6 +5,8 @@ import type {
   SpindleModalHandle,
 } from "lumiverse-spindle-types";
 import { resolveEffectivePersonaRawCss } from "../shared/box-studio";
+import type { ImageUploads } from "./image-uploads";
+import { editableThumbnail } from "./rename-image";
 import {
   renderSignatureHtml,
   scopeCssToPersonaUserMessages,
@@ -47,6 +49,7 @@ export type StudioTabId =
   | "style";
 
 export interface ChatIntegrationCallbacks {
+  uploads: ImageUploads;
   getSnapshot: () => PersonaStudioSnapshot | null;
   send: (msg: FrontendToBackendMessage) => void;
   openStudio: (personaId: string, tab: StudioTabId) => void;
@@ -227,7 +230,10 @@ export function createChatIntegration(
       && pData?.expressionConfig.displayMode !== "portrait_only";
     const targetSrc = info.avatarImageId ? imageUrlFromId(info.avatarImageId) : null;
 
-    const nextSig = `${info.personaId ?? ""}|${targetSrc ?? ""}|${showBadge ? info.expressionLabel : ""}`;
+    const badgeName = showBadge
+      ? pData?.expressions.find(e => e.label === info.expressionLabel)?.displayName ?? info.expressionLabel
+      : "";
+    const nextSig = `${info.personaId ?? ""}|${targetSrc ?? ""}|${showBadge ? info.expressionLabel : ""}|${badgeName}`;
 
     if (info.personaId) {
       if (bubble.getAttribute("data-persona-studio-persona") !== info.personaId) {
@@ -277,17 +283,17 @@ export function createChatIntegration(
     if (headerSignatures.get(root) === nextSig) return;
     headerSignatures.set(root, nextSig);
     // Optional tiny expression label indicator on the user message when expression is stamped
-    if (showBadge && info.expressionLabel) {
+    if (showBadge && info.expressionLabel && badgeName) {
       const existingBadge = root.querySelector("[data-ps-msg-expression]") as HTMLElement | null;
       if (existingBadge) {
-        existingBadge.textContent = info.expressionLabel;
+        existingBadge.textContent = badgeName;
         existingBadge.setAttribute("data-ps-msg-expression", info.expressionLabel);
       } else {
         root.innerHTML = "";
         root.appendChild(
           el("span", {
             className: "ps-badge",
-            text: info.expressionLabel,
+            text: badgeName,
             attrs: { "data-ps-msg-expression": info.expressionLabel },
           }),
         );
@@ -369,7 +375,7 @@ export function createChatIntegration(
         : null;
 
     const displayExpr = queuedExpr ?? activeExpr;
-    const nextSig = `${queuedLabel ?? ""}|${displayExpr?.imageId ?? ""}|${displayExpr?.label ?? ""}`;
+    const nextSig = `${queuedLabel ?? ""}|${displayExpr?.imageId ?? ""}|${displayExpr?.displayName ?? displayExpr?.label ?? ""}`;
 
     // Keep the exact same <button> DOM element alive across Lumiverse MutationObserver
     // `update()` ticks so desktop mouse clicks (mousedown -> mouseup -> click) are NEVER dropped!
@@ -400,9 +406,9 @@ export function createChatIntegration(
 
     btn.className = queuedLabel ? "ps-composer-btn ps-has-queue" : "ps-composer-btn";
     const tooltip = queuedLabel
-      ? `Next expression: ${queuedLabel}`
+      ? `Next expression: ${queuedExpr?.displayName ?? queuedLabel}`
       : activeExpr
-        ? `Persona expression: ${activeExpr.label}`
+        ? `Persona expression: ${activeExpr.displayName ?? activeExpr.label}`
         : "Persona expression & avatar";
     btn.setAttribute("title", tooltip);
     btn.setAttribute("aria-label", tooltip);
@@ -417,7 +423,7 @@ export function createChatIntegration(
       btn.appendChild(
         el("img", {
           className: "ps-composer-thumb",
-          attrs: { src: imageUrlFromId(displayExpr.imageId), alt: displayExpr.label },
+          attrs: { src: imageUrlFromId(displayExpr.imageId), alt: displayExpr.displayName ?? displayExpr.label },
         }),
       );
       btn.appendChild(el("span", { className: "ps-composer-dot" }));
@@ -454,6 +460,9 @@ export function createChatIntegration(
     if (!floatPortrait) {
       try {
         floatPortrait = ctx.ui.createFloatWidget({
+          width: 200,
+          height: 324,
+          chromeless: true,
           initialPosition: pData.expressionConfig.portraitPosition,
           touchScrollMode: "guarded",
         });
@@ -473,15 +482,31 @@ export function createChatIntegration(
       }
     }
 
-    const activeExpr =
-      resolveEffectiveExpression(snapshot.store, personaId, chatId) ?? pData.expressions[0];
+    const current = resolveEffectiveExpression(snapshot.store, personaId, chatId);
+    const activeExpr = current ?? pData.expressions[0];
     const persona = findPersonaSummary(snapshot, personaId);
     const root = floatPortrait.root;
+    root.classList.add("ps-portrait-root");
     root.innerHTML = "";
 
+    const picker = el("select", {
+      className: "ps-select",
+      attrs: { "aria-label": "Current expression", "data-ps-portrait-picker": "true" },
+      onChange: () => {
+        if (chatId) callbacks.send({ type: "ps:expr:set_active", chatId, personaId, label: picker.value });
+      },
+    }, pData.expressions.map(expr =>
+      el("option", { text: expr.displayName ?? expr.label, attrs: { value: expr.label } })));
+    if (!current) {
+      picker.prepend(el("option", { text: "Choose expression", attrs: { value: "", disabled: "" } }));
+    }
+    picker.value = current?.label ?? "";
+    picker.disabled = !chatId;
+    picker.title = activeExpr.displayName ?? activeExpr.label;
     const container = el("div", { className: "ps-portrait", attrs: { "data-ps-portrait": personaId } }, [
       el("div", { className: "ps-header" }, [
-        el("span", { className: "ps-title", text: persona?.name ?? "Persona" }),
+        el("span", { className: "ps-portrait-name", text: persona?.name ?? "Persona" }),
+        el("span", { className: "ps-subtitle", text: pData.expressionConfig.mode }),
         el("button", {
           className: "ps-btn ps-btn-sm",
           text: "Hide",
@@ -499,37 +524,12 @@ export function createChatIntegration(
         className: "ps-portrait-img",
         attrs: {
           src: imageUrlFromId(activeExpr.imageId),
-          alt: activeExpr.label,
+          alt: activeExpr.displayName ?? activeExpr.label,
+          draggable: "false",
           "data-ps-portrait-label": activeExpr.label,
         },
       }),
-      el("div", { className: "ps-row" }, [
-        el("span", { className: "ps-badge", text: activeExpr.label }),
-        el("span", { className: "ps-subtitle", text: pData.expressionConfig.mode }),
-      ]),
-      el(
-        "div",
-        { className: "ps-row" },
-        pData.expressions.slice(0, 6).map((expr) =>
-          el("button", {
-            className:
-              expr.label === activeExpr.label
-                ? "ps-btn ps-btn-sm ps-btn-primary"
-                : "ps-btn ps-btn-sm",
-            text: expr.label,
-            attrs: { type: "button", "data-ps-portrait-expr": expr.label },
-            onClick: () => {
-              if (!chatId) return;
-              callbacks.send({
-                type: "ps:expr:set_active",
-                chatId,
-                personaId,
-                label: expr.label,
-              });
-            },
-          }),
-        ),
-      ),
+      picker,
     ]);
     root.appendChild(container);
   }
@@ -723,18 +723,7 @@ export function createChatIntegration(
                   title: "Add Gallery Images",
                   "data-ps-modal-upload-gallery": "true",
                 },
-                onClick: async () => {
-                  const picked = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
-                  if (picked.length === 0) return;
-                  callbacks.send({
-                    type: "ps:gallery:upload",
-                    personaId,
-                    items: picked.map((f) => ({
-                      dataUrl: uint8ArrayToDataUrl(f.bytes, f.mimeType),
-                      filename: f.name,
-                    })),
-                  });
-                },
+                onClick: () => callbacks.uploads.pick("gallery", personaId),
               },
               [svgIcon(UPLOAD_ICON_SVG), el("span", { text: "Add" })],
             )
@@ -742,6 +731,7 @@ export function createChatIntegration(
       ]),
     ]);
 
+    gallerySection.appendChild(callbacks.uploads.status("gallery", personaId));
     const galleryItems = pData?.gallery ?? [];
     let selectedGalleryId: string | null = null;
     const lightboxHost = el("div", { className: "ps-col", attrs: { "data-ps-gallery-lightbox": "true" } });
@@ -813,15 +803,10 @@ export function createChatIntegration(
       for (const item of galleryItems) {
         grid.appendChild(
           el("div", { className: "ps-thumb-card", attrs: { "data-ps-gallery-item": item.id } }, [
-            el("img", {
-              className: "ps-thumb-img",
-              attrs: { src: imageUrlFromId(item.imageId), alt: item.title, style: "cursor:pointer" },
-              onClick: () => {
-                selectedGalleryId = item.id;
-                renderLightbox();
-              },
+            ...editableThumbnail(item, personaId, callbacks, () => {
+              selectedGalleryId = item.id;
+              renderLightbox();
             }),
-            el("span", { text: item.title }),
             item.caption ? el("span", { className: "ps-subtitle", text: item.caption }) : null,
             el("div", { className: "ps-row" }, [
               el(
@@ -905,7 +890,7 @@ export function createChatIntegration(
           el("p", {
             className: "ps-subtitle",
             text: queuedLabel
-              ? `Next message: ${queuedLabel}`
+              ? `Next message: ${pData?.expressions.find(e => e.label === queuedLabel)?.displayName ?? queuedLabel}`
               : `Mode: ${pData?.expressionConfig.mode ?? "manual"}`,
           }),
         ]),
@@ -1034,11 +1019,7 @@ export function createChatIntegration(
               attrs: { "data-ps-expr-card": expr.label },
             },
             [
-              el("img", {
-                className: "ps-thumb-img",
-                attrs: { src: imageUrlFromId(expr.imageId), alt: expr.label },
-              }),
-              el("span", { text: expr.label }),
+              ...editableThumbnail(expr, personaId, callbacks),
               chatId && pData?.expressionConfig.useAsAvatar && pData.expressionConfig.displayMode !== "portrait_only"
                 ? liveExpressionButton(chatId, personaId, expr.label,
                     snapshot?.store.chats[chatId]?.activeExpressionByPersona[personaId] === expr.label, callbacks.send)

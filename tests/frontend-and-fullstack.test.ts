@@ -182,6 +182,7 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     // Floating Sprite Portrait should now exist (ui_panels granted + expressions present + displayMode="both")!
     expect(fe.floatWidgets.size).toBe(1);
     const portraitEntry = [...fe.floatWidgets.values()][0];
+    expect(portraitEntry.options).toMatchObject({ width: 200, height: 324, chromeless: true });
     expect(portraitEntry.handle.root.querySelector('[data-ps-portrait="p-aria"]')).not.toBeNull();
 
     // Drag portrait -> persists coordinates to backend!
@@ -572,6 +573,110 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
       expect(report.clean).toBe(true);
     }
     expect(fe.sanitizationStrips).toEqual([]);
+  });
+
+  test("large uploads, partial failures, gallery double-click and expression long-press", async () => {
+    const stack = createFullStackSpindleBench({ manifest, repoDir: REPO_DIR });
+    stack.backend.seedPersona(makePersona("p-aria", "Aria"));
+    stack.backend.setActivePersona("p-aria");
+    stack.backend.setActiveChat("chat-1");
+    await stack.loadBackend(BACKEND_BUNDLE);
+    const fe = await stack.openSession({
+      userId: "user-alice", frontendModulePath: FRONTEND_BUNDLE,
+      activeChat: { chatId: "chat-1", characterId: "char-1" },
+    });
+    await stack.flush();
+    const root = fe.drawerTabs.get("persona_studio")!.root;
+    const click = async (selector: string) => {
+      fe.withGlobals(() => root.querySelector<HTMLElement>(selector)!.click());
+      await Promise.resolve();
+      await stack.flush();
+    };
+    const file = (name: string, bytes = SAMPLE_PNG_BYTES) => ({ name, bytes, mimeType: "image/png", sizeBytes: bytes.length });
+    const large = new Uint8Array(3 * 1024 * 1024 + 256);
+    large.set(SAMPLE_PNG_BYTES);
+    large[large.length - 1] = 255;
+    const images = stack.backend.spindle.images;
+    const upload = images.uploadFromDataUrl.bind(images);
+    const received: string[] = [];
+    images.uploadFromDataUrl = async (url, options?: string | {originalFilename?: string}) => {
+      const name = typeof options === "string" ? options : options?.originalFilename;
+      if (name === "bad.png") throw new Error("Unreadable PNG");
+      if (name === "large.png") received.push(url);
+      return upload(url, { originalFilename: name, userId: "user-alice" });
+    };
+    fe.setNextPickedFiles([file("large.png", large), file("bad.png"), file("small.png")]);
+    await click("[data-ps-upload-gallery]");
+    expect(received[0] === "data:image/png;base64," + Buffer.from(large).toString("base64")).toBe(true);
+    expect(root.querySelectorAll("[data-ps-studio-gallery]")).toHaveLength(2);
+    expect(root.querySelector(".ps-upload-status")!.textContent).toContain("Uploaded 2 of 3. Failed: bad.png");
+    const acks = stack.backend.sentToFrontend.map(s => s.payload as BackendToFrontendMessage)
+      .filter(msg => msg.type === "ps:upload:ack");
+    expect(acks.length).toBeGreaterThan(6);
+
+    const dblclick = (target: Element) => fe.withGlobals(() =>
+      target.dispatchEvent(new fe.window.MouseEvent("dblclick", { bubbles: true })));
+    const rename = async (name: string, key = "Enter") => {
+      const input = root.querySelector<HTMLInputElement>("[data-ps-rename-input]")!;
+      input.value = name;
+      fe.withGlobals(() => input.dispatchEvent(new fe.window.KeyboardEvent("keydown", { key, bubbles: true })));
+      await stack.flush();
+    };
+    dblclick(root.querySelector("[data-ps-studio-gallery] img")!);
+    await rename("Spring festival");
+    expect(root.querySelector(".ps-image-name")!.textContent).toBe("Spring festival");
+    dblclick(root.querySelector(".ps-image-name")!);
+    await rename("Discard me", "Escape");
+    expect(root.querySelector(".ps-image-name")!.textContent).toBe("Spring festival");
+    await click("[data-ps-tab=expressions]");
+    fe.setNextPickedFiles([file("happy.png"), file("bad.png"), file("blush.png")]);
+    await click("[data-ps-upload-exprs]");
+    expect(root.querySelectorAll("[data-ps-studio-expr]")).toHaveLength(2);
+    const portrait = [...fe.floatWidgets.values()][0]!.handle.root;
+    const select = portrait.querySelector<HTMLSelectElement>("[data-ps-portrait-picker]")!;
+    select.value = "blush";
+    fe.withGlobals(() => select.dispatchEvent(new fe.window.Event("change")));
+    await stack.flush();
+    await click("[data-ps-studio-expr=blush] .ps-btn-primary");
+    const name = root.querySelector("[data-ps-studio-expr=blush] .ps-image-name")!;
+    const pointer = (type: string, x: number) => fe.withGlobals(() => {
+      const event = new fe.window.MouseEvent(type, { bubbles: true, clientX: x });
+      Object.defineProperty(event, "pointerType", { value: "touch" });
+      name.dispatchEvent(event);
+    });
+    pointer("pointerdown", 0);
+    pointer("pointermove", 25);
+    await new Promise(resolve => setTimeout(resolve, 550));
+    expect(root.querySelector("[data-ps-rename-input]")).toBeNull();
+    pointer("pointerdown", 0);
+    await new Promise(resolve => setTimeout(resolve, 550));
+    await rename("Happy");
+    expect(root.textContent).toContain("already in use");
+    await rename("Soft Blush");
+    expect(root.querySelector("[data-ps-studio-expr=soft_blush] .ps-image-name")!.textContent).toBe("Soft Blush");
+    expect(portrait.querySelector("[data-ps-portrait-label=soft_blush]")).not.toBeNull();
+    expect(portrait.querySelector("option:checked")!.textContent).toBe("Soft Blush");
+    const response = stack.backend.sentToFrontend.at(-1)!.payload as BackendToFrontendMessage;
+    if (response.type !== "ps:snapshot") throw new Error("Missing rename snapshot");
+    expect(response.snapshot.store.chats["chat-1"].queuedNextExpressionByPersona["p-aria"]).toBe("soft_blush");
+    expect(response.snapshot.store.chats["chat-1"].activeExpressionByPersona["p-aria"]).toBe("soft_blush");
+    expect(stack.backend.listImagesSnapshot()).toHaveLength(4);
+    fe.dispatchHostIntent("image-preview", {
+      imageUrl: "/api/v1/personas/p-aria/avatar", source: "bubble-message-avatar",
+    });
+    const modal = [...fe.openModals.values()][0]!.root;
+    fe.setNextPickedFiles([file("one.png"), file("two.png")]);
+    fe.withGlobals(() => modal.querySelector<HTMLElement>("[data-ps-modal-upload-gallery]")!.click());
+    await Promise.resolve();
+    await stack.flush();
+    expect(modal.querySelectorAll("[data-ps-gallery-item]")).toHaveLength(4);
+    const image = modal.querySelector<HTMLImageElement>("[data-ps-gallery-item] img")!;
+    fe.withGlobals(() => image.click());
+    dblclick(image);
+    await new Promise(resolve => setTimeout(resolve, 340));
+    expect(modal.querySelector("[data-ps-lightbox-item]")).toBeNull();
+    expect(modal.querySelector("[data-ps-rename-input]")).not.toBeNull();
+    for (const report of (await stack.shutdown()).values()) expect(report.clean).toBe(true);
   });
 
   test("regex editor uses host fields, validates, saves and reopens a managed persona script", async () => {

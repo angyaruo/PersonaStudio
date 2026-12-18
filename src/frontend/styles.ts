@@ -316,6 +316,8 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 .ps-thumb-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
   border-radius: 8px;
@@ -324,6 +326,45 @@ export const PERSONA_STUDIO_CSS = `
   flex-direction: column;
   gap: 5px;
 }
+
+.ps-upload-status { font-size: 12px; overflow-wrap: anywhere; color: var(--lumiverse-text-dim, inherit); }
+.ps-upload-status:empty, .ps-renaming > span:empty { display: none; }
+.ps-image-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ps-image-name {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.3;
+  overflow: hidden;
+  cursor: text;
+}
+.ps-rename-target { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.ps-thumb-img.ps-rename-target { cursor: pointer; }
+.ps-rename-button {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--lumiverse-text-dim, inherit);
+  cursor: pointer;
+  width: 27px;
+  height: 27px;
+  flex: none;
+  border-radius: 6px;
+}
+.ps-rename-button:hover, .ps-rename-button:focus-visible {
+  background: var(--lumiverse-primary-010, #8882);
+  color: var(--lumiverse-primary, inherit);
+}
+.ps-renaming { flex-direction: column; align-items: stretch; }
+.ps-renaming .ps-input { width: 100%; min-width: 0; font-size: 16px; }
+.ps-renaming .ps-btn { flex: 1; padding-inline: 4px; min-height: 30px; }
+.ps-thumb-card .ps-row { min-width: 0; }
+.ps-thumb-card .ps-btn { max-width: 100%; }
+[data-ps-lightbox-item] { overflow-wrap: anywhere; }
+[data-ps-lightbox-item] .ps-input { min-width: 0; max-width: 100%; }
 
 .ps-thumb-card.ps-selected {
   border-color: var(--lumiverse-primary, #7c6ef6);
@@ -339,6 +380,9 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 .ps-badge {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -651,23 +695,31 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 /* Floating Sprite Portrait */
+.ps-portrait-root { width: 100%; height: 100%; }
 .ps-portrait {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 8px;
-  width: 184px;
+  width: 100%;
+  height: 100%;
+  font: 13px var(--lumiverse-font-sans, system-ui, sans-serif);
   border-radius: 10px;
-  background: var(--lumiverse-surface, rgba(20, 22, 32, 0.92));
+  background: var(--lumiverse-surface, var(--lumiverse-bg, rgba(20, 22, 32, 0.92)));
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.14));
   color: var(--lumiverse-text, #eceef5);
   box-sizing: border-box;
 }
 
+.ps-portrait .ps-header { flex-wrap: nowrap; gap: 5px; }
+.ps-portrait-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ps-portrait .ps-select { min-width: 0; width: 100%; text-overflow: ellipsis; }
 .ps-portrait-img {
   width: 100%;
-  aspect-ratio: 3 / 4;
-  object-fit: cover;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.3);
 }

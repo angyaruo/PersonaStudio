@@ -5,6 +5,8 @@ A Lumiverse **Spindle** quality-of-life extension that gives **Personas** the fu
 ## Features
 
 1. **Dedicated Persona Image Galleries**
+   - Multi-file gallery and expression uploads show progress and report failed filenames. The uploader sends one file at a time in small, acknowledged pieces so large selections fit through the Spindle WebSocket.
+   - Double-click or press and hold an image or its name to rename it. You can also click the pencil. Press Enter to save or Escape to cancel. Gallery titles keep your spelling. Expression names keep their display spelling and use a unique, normalized label for detection and macros.
    - Every persona gets its own persistent image gallery (backed by `spindle.images` + per-user `spindle.userStorage`) with titles, captions, tags, favorites, and an inline lightbox preview.
    - Accessible directly in-chat by clicking your persona's avatar on a user message (character avatars continue opening Lumiverse's native preview untouched!), from Lumiverse's native **Personas** editor header (`persona_editor_tab`), or from the **Persona Studio** drawer tab.
    - One-click promote any gallery image into an Alternate Avatar or Expression sprite.
@@ -19,7 +21,7 @@ A Lumiverse **Spindle** quality-of-life extension that gives **Personas** the fu
    - **Composer picker** (`chat_input_tools_left` + Extras popover action) lets you choose which expression your next user message will be sent with (stamped into `extra.persona_studio` via `registerMessageContentProcessor`).
    - **Sidecar LLM Auto-Detection** (`spindle.generate.quiet` with connection & model selection) and **Council Auto-Selection** (Council-eligible `persona_studio_set_expression` tool).
    - **Use expressions as avatar** offers **Off** (base or alternate avatar), **Per message** (the expression saved when sending), and **Live** (the current expression on all of this persona's messages in this chat). Pick **Use now** in Live mode to change the avatar immediately, or queue a sprite for your next message. Stored avatars and historical stamps stay intact.
-   - **Floating portrait** works independently and uses the optional `ui_panels` permission.
+   - **Floating portrait** works independently and uses the optional `ui_panels` permission. Drag it to reposition, and use the dropdown under the sprite to select any expression.
    - Free-tier prompt macros: `{{persona_expression}}` and `{{persona_avatar_label}}`.
 
 4. **Folders / Categories for Persona Add-ons**

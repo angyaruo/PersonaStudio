@@ -30,6 +30,8 @@ export interface PersonaAltAvatar {
 export interface PersonaExpressionItem {
   id: string;
   label: string;
+  /** Human-readable spelling. Matching and macros use the normalized label. */
+  displayName?: string;
   imageId: string;
   createdAt: number;
 }
@@ -309,7 +311,27 @@ export interface PersonaRegexRuleInput {
   description?: string;
 }
 
+// Base64 text plus the JSON envelope must fit in a single Spindle WebSocket message.
+export const UPLOAD_PART_CHARS = 768 * 1024;
+export interface ImageUploadPart {
+  type: "ps:upload:part";
+  destination: "gallery" | "expressions";
+  personaId: string;
+  filename: string;
+  transferId: string;
+  index: number;
+  last: boolean;
+  data: string;
+}
+export interface ImageUploadAck {
+  type: "ps:upload:ack";
+  transferId: string;
+  index: number;
+  error?: string;
+}
+
 export type FrontendToBackendMessage =
+  | ImageUploadPart
   | { type: "ps:init"; activeChatId?: string | null }
   | { type: "ps:refresh"; activeChatId?: string | null }
   | {
@@ -513,6 +535,7 @@ export type FrontendToBackendMessage =
     };
 
 export type BackendToFrontendMessage =
+  | ImageUploadAck
   | {
       type: "ps:snapshot";
       snapshot: PersonaStudioSnapshot;
@@ -549,7 +572,7 @@ export function isFrontendMessage(raw: unknown): raw is FrontendToBackendMessage
 export function isBackendMessage(raw: unknown): raw is BackendToFrontendMessage {
   if (typeof raw !== "object" || raw === null) return false;
   const t = (raw as { type?: unknown }).type;
-  return t === "ps:snapshot" || t === "ps:models" || t === "ps:toast" || t === "ps:error";
+  return t === "ps:snapshot" || t === "ps:models" || t === "ps:toast" || t === "ps:error" || t === "ps:upload:ack";
 }
 
 // ---------------------------------------------------------------------------

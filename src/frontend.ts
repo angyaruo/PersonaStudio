@@ -7,6 +7,7 @@ import {
 import { createAddonFoldersEnhancer } from "./frontend/addon-folders-enhancer";
 import { createChatIntegration, type StudioTabId } from "./frontend/chat-integration";
 import { createStudioPanel } from "./frontend/studio-panel";
+import { createImageUploads } from "./frontend/image-uploads";
 import { PERSONA_STUDIO_CSS } from "./frontend/styles";
 
 export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
@@ -23,6 +24,8 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
   };
 
   let studioPanel: ReturnType<typeof createStudioPanel> | null = null;
+  const uploads = createImageUploads(ctx);
+  disposers.push(uploads.destroy);
 
   const addonFoldersEnhancer = createAddonFoldersEnhancer(ctx, {
     getSnapshot: () => latestSnapshot,
@@ -33,6 +36,7 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
   });
 
   const chatIntegration = createChatIntegration(ctx, {
+    uploads,
     getSnapshot: () => latestSnapshot,
     send,
     openStudio: (personaId: string, tab: StudioTabId) => {
@@ -44,6 +48,7 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
   });
 
   studioPanel = createStudioPanel(ctx, {
+    uploads,
     getSnapshot: () => latestSnapshot,
     getModelsForConnection: (connectionId: string) =>
       modelsByConnection.get(connectionId) ?? [],
@@ -65,6 +70,9 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
     ctx.onBackendMessage((raw) => {
       if (!isBackendMessage(raw)) return;
       switch (raw.type) {
+        case "ps:upload:ack":
+          uploads.acknowledge(raw);
+          break;
         case "ps:snapshot":
           if (raw.regexSavedFor) studioPanel?.regexSaved(raw.regexSavedFor);
           applySnapshot(raw.snapshot, raw.notice, raw.styleSaveId);

@@ -11,6 +11,7 @@ import {
   applyCouncilExpressionInvocation,
   detectPersonaExpressionViaSidecar,
   registerCouncilExpressionTool,
+  renameExpression,
   unregisterCouncilExpressionTool,
 } from "./backend/expressions-engine";
 import {
@@ -19,6 +20,7 @@ import {
   syncPersonaRegexesForChat,
 } from "./backend/regex-sync";
 import { PerUserStoreManager } from "./backend/store";
+import { receiveImagePart } from "./backend/image-transfer";
 import { sanitizeUserCss } from "./shared/css-scoper";
 import { inferLabelFromFilename, normalizeExpressionLabel } from "./shared/expression-matcher";
 import {
@@ -776,6 +778,37 @@ function makeUniqueLabel(desired: string, existingLabels: string[]): string {
   return `${base}_${suffix}`;
 }
 
+type UploadMessage = Extract<FrontendToBackendMessage, { type: "ps:gallery:upload" | "ps:expr:upload_batch" }>;
+
+async function saveImages(userId: string, msg: UploadMessage) {
+  if (!spindle.permissions.has("images")) throw new Error('Grant the "images" permission to upload images.');
+  for (const item of msg.items) {
+    const gallery = msg.type === "ps:gallery:upload";
+    const image = await spindle.images.uploadFromDataUrl(item.dataUrl, {
+      originalFilename: item.filename || (gallery ? "gallery.png" : "expression.png"), userId,
+    });
+    await storeManager.mutate(userId, store => {
+      const data = getOrCreatePersonaData(store, msg.personaId);
+      if (gallery) {
+        const meta = item as Extract<UploadMessage, { type: "ps:gallery:upload" }>["items"][number];
+        data.gallery.unshift({
+          id: `gal_${crypto.randomUUID().slice(0, 10)}`, imageId: image.id,
+          title: meta.title?.trim() || item.filename.replace(/\.[^.]+$/, "") || "Untitled",
+          caption: meta.caption?.trim() ?? "",
+          tags: (meta.tags ?? []).map(t => t.trim()).filter(Boolean),
+          favorite: false, createdAt: Date.now(),
+        });
+      } else {
+        const label = ("label" in item && item.label?.trim()) || inferLabelFromFilename(item.filename);
+        data.expressions.push({
+          id: `exp_${crypto.randomUUID().slice(0, 10)}`, imageId: image.id,
+          label: makeUniqueLabel(label, data.expressions.map(e => e.label)), createdAt: Date.now(),
+        });
+      }
+    });
+  }
+}
+
 async function handleFrontendMessage(
   msg: FrontendToBackendMessage,
   userId: string,
@@ -794,41 +827,31 @@ async function handleFrontendMessage(
       }
 
       // -------------------- 1. PERSONA IMAGE GALLERY --------------------
-      case "ps:gallery:upload": {
-        if (!spindle.permissions.has("images")) {
-          throw new Error('Grant the "images" permission to upload gallery images.');
-        }
-        const uploaded: Array<{ imageId: string; title: string; caption: string; tags: string[] }> = [];
-        for (const item of msg.items) {
-          const img = await spindle.images.uploadFromDataUrl(item.dataUrl, {
-            originalFilename: item.filename || "gallery.png",
-            userId,
-          });
-          uploaded.push({
-            imageId: img.id,
-            title: (item.title ?? "").trim() || item.filename.replace(/\.[^.]+$/, "") || "Untitled",
-            caption: (item.caption ?? "").trim(),
-            tags: Array.isArray(item.tags) ? item.tags.map((t) => t.trim()).filter(Boolean) : [],
-          });
-        }
-        await storeManager.mutate(userId, (s) => {
-          const data = getOrCreatePersonaData(s, msg.personaId);
-          const now = Date.now();
-          for (const u of uploaded) {
-            data.gallery.unshift({
-              id: `gal_${crypto.randomUUID().slice(0, 10)}`,
-              imageId: u.imageId,
-              title: u.title,
-              caption: u.caption,
-              tags: u.tags,
-              favorite: false,
-              createdAt: now,
+      case "ps:upload:part": {
+        let error: string | undefined;
+        try {
+          if (!spindle.permissions.has("images")) throw new Error("Images permission required.");
+          const dataUrl = receiveImagePart(userId, frontendSessionId, msg);
+          if (dataUrl !== null) {
+            await saveImages(userId, {
+              type: msg.destination === "gallery" ? "ps:gallery:upload" : "ps:expr:upload_batch",
+              personaId: msg.personaId,
+              items: [{ filename: msg.filename, dataUrl }],
             });
           }
-        });
-        await pushSnapshotToUser(userId, {
-          notice: `Added ${uploaded.length} image${uploaded.length === 1 ? "" : "s"} to persona gallery.`,
-        });
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        }
+        sendToUser(userId, {
+          type: "ps:upload:ack", transferId: msg.transferId, index: msg.index, ...(error ? { error } : {}),
+        }, frontendSessionId);
+        return;
+      }
+
+      case "ps:gallery:upload":
+      case "ps:expr:upload_batch": {
+        await saveImages(userId, msg);
+        await pushSnapshotToUser(userId, { notice: `Uploaded ${msg.items.length} image(s).` });
         return;
       }
 
@@ -1009,61 +1032,13 @@ async function handleFrontendMessage(
       }
 
       // -------------------- 3. PERSONA EXPRESSIONS --------------------
-      case "ps:expr:upload_batch": {
-        if (!spindle.permissions.has("images")) {
-          throw new Error('Grant the "images" permission to upload expression sprites.');
-        }
-        const uploaded: Array<{ imageId: string; rawLabel: string }> = [];
-        for (const item of msg.items) {
-          const img = await spindle.images.uploadFromDataUrl(item.dataUrl, {
-            originalFilename: item.filename || "expression.png",
-            userId,
-          });
-          const inferred = (item.label ?? "").trim() || inferLabelFromFilename(item.filename);
-          uploaded.push({ imageId: img.id, rawLabel: inferred });
-        }
-        await storeManager.mutate(userId, (s) => {
-          const data = getOrCreatePersonaData(s, msg.personaId);
-          const now = Date.now();
-          for (const u of uploaded) {
-            const label = makeUniqueLabel(
-              u.rawLabel,
-              data.expressions.map((e) => e.label),
-            );
-            data.expressions.push({
-              id: `exp_${crypto.randomUUID().slice(0, 10)}`,
-              label,
-              imageId: u.imageId,
-              createdAt: now,
-            });
-          }
-        });
-        await pushSnapshotToUser(userId, {
-          notice: `Uploaded ${uploaded.length} expression sprite${uploaded.length === 1 ? "" : "s"}.`,
-        });
-        return;
-      }
-
       case "ps:expr:rename": {
         await storeManager.mutate(userId, (s) => {
           const data = getOrCreatePersonaData(s, msg.personaId);
           const expr = data.expressions.find((e) => e.id === msg.expressionId);
           if (!expr) throw new Error("Expression not found.");
-          const normalized = normalizeExpressionLabel(msg.label);
-          if (!normalized) throw new Error("Expression label cannot be empty.");
-          const prevLabel = expr.label;
-          expr.label = normalized;
-          if (data.expressionConfig.fallbackLabel === prevLabel) {
-            data.expressionConfig.fallbackLabel = normalized;
-          }
-          for (const chatState of Object.values(s.chats)) {
-            if (chatState.activeExpressionByPersona[msg.personaId] === prevLabel) {
-              chatState.activeExpressionByPersona[msg.personaId] = normalized;
-            }
-            if (chatState.queuedNextExpressionByPersona[msg.personaId] === prevLabel) {
-              chatState.queuedNextExpressionByPersona[msg.personaId] = normalized;
-            }
-          }
+          const error = renameExpression(s, msg.personaId, expr, msg.label);
+          if (error) throw new Error(error);
         });
         await pushSnapshotToUser(userId);
         return;

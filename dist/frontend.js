@@ -1,11 +1,12 @@
 // src/shared/types.ts
 var EXTENSION_ID = "persona_studio";
 var GLOBAL_ADDONS_BUCKET_ID = "__global__";
+var UPLOAD_PART_CHARS = 768 * 1024;
 function isBackendMessage(raw) {
   if (typeof raw !== "object" || raw === null)
     return false;
   const t = raw.type;
-  return t === "ps:snapshot" || t === "ps:models" || t === "ps:toast" || t === "ps:error";
+  return t === "ps:snapshot" || t === "ps:models" || t === "ps:toast" || t === "ps:error" || t === "ps:upload:ack";
 }
 function makeAddonAssignmentKey(kind, addonId) {
   return `${kind}:${addonId}`;
@@ -563,6 +564,8 @@ var PERSONA_STUDIO_CSS = `
 }
 
 .ps-thumb-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
   border-radius: 8px;
@@ -571,6 +574,45 @@ var PERSONA_STUDIO_CSS = `
   flex-direction: column;
   gap: 5px;
 }
+
+.ps-upload-status { font-size: 12px; overflow-wrap: anywhere; color: var(--lumiverse-text-dim, inherit); }
+.ps-upload-status:empty, .ps-renaming > span:empty { display: none; }
+.ps-image-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ps-image-name {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.3;
+  overflow: hidden;
+  cursor: text;
+}
+.ps-rename-target { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.ps-thumb-img.ps-rename-target { cursor: pointer; }
+.ps-rename-button {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--lumiverse-text-dim, inherit);
+  cursor: pointer;
+  width: 27px;
+  height: 27px;
+  flex: none;
+  border-radius: 6px;
+}
+.ps-rename-button:hover, .ps-rename-button:focus-visible {
+  background: var(--lumiverse-primary-010, #8882);
+  color: var(--lumiverse-primary, inherit);
+}
+.ps-renaming { flex-direction: column; align-items: stretch; }
+.ps-renaming .ps-input { width: 100%; min-width: 0; font-size: 16px; }
+.ps-renaming .ps-btn { flex: 1; padding-inline: 4px; min-height: 30px; }
+.ps-thumb-card .ps-row { min-width: 0; }
+.ps-thumb-card .ps-btn { max-width: 100%; }
+[data-ps-lightbox-item] { overflow-wrap: anywhere; }
+[data-ps-lightbox-item] .ps-input { min-width: 0; max-width: 100%; }
 
 .ps-thumb-card.ps-selected {
   border-color: var(--lumiverse-primary, #7c6ef6);
@@ -586,6 +628,9 @@ var PERSONA_STUDIO_CSS = `
 }
 
 .ps-badge {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -898,23 +943,31 @@ var PERSONA_STUDIO_CSS = `
 }
 
 /* Floating Sprite Portrait */
+.ps-portrait-root { width: 100%; height: 100%; }
 .ps-portrait {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 8px;
-  width: 184px;
+  width: 100%;
+  height: 100%;
+  font: 13px var(--lumiverse-font-sans, system-ui, sans-serif);
   border-radius: 10px;
-  background: var(--lumiverse-surface, rgba(20, 22, 32, 0.92));
+  background: var(--lumiverse-surface, var(--lumiverse-bg, rgba(20, 22, 32, 0.92)));
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.14));
   color: var(--lumiverse-text, #eceef5);
   box-sizing: border-box;
 }
 
+.ps-portrait .ps-header { flex-wrap: nowrap; gap: 5px; }
+.ps-portrait-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ps-portrait .ps-select { min-width: 0; width: 100%; text-overflow: ellipsis; }
 .ps-portrait-img {
   width: 100%;
-  aspect-ratio: 3 / 4;
-  object-fit: cover;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.3);
 }
@@ -2763,6 +2816,147 @@ function resolveEffectivePersonaRawCss(styleCfg) {
   return styleCfg.styleMode === "box_studio" ? compileBoxBuilderCss(styleCfg.boxBuilder) : styleCfg.css;
 }
 
+// src/shared/expression-matcher.ts
+function normalizeExpressionLabel(raw) {
+  return raw.trim().toLowerCase().replace(/[\s-]+/g, "_").replace(/[^a-z0-9_]/g, "").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+// src/frontend/rename-image.ts
+var PENCIL = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m15 5 4 4M3 21l5-1L21 7a2.8 2.8 0 0 0-4-4L4 16z"/></svg>';
+function editableThumbnail(item, personaId, actions, preview) {
+  const expression = "label" in item;
+  const name = expression ? item.displayName ?? item.label : item.title;
+  const hint = "Double-click or press and hold to rename";
+  const image = el("img", {
+    className: "ps-thumb-img ps-rename-target",
+    attrs: { src: imageUrlFromId(item.imageId), alt: name, title: hint, draggable: "false" }
+  });
+  const text = el("strong", { className: "ps-image-name ps-rename-target", text: name, attrs: { title: name } });
+  const pencil = el("button", {
+    className: "ps-rename-button",
+    attrs: { type: "button", title: hint, "aria-label": "Rename " + name, "data-ps-rename": item.id },
+    onClick: () => begin()
+  }, [svgIcon(PENCIL)]);
+  const row = el("div", { className: "ps-image-title" }, [text, pencil]);
+  let press;
+  let previewTimer;
+  let editing = false;
+  function cancelPress() {
+    clearTimeout(press);
+    press = undefined;
+  }
+  function begin() {
+    cancelPress();
+    clearTimeout(previewTimer);
+    if (editing || !row.isConnected)
+      return;
+    editing = true;
+    const doc = row.ownerDocument;
+    const input = doc.createElement("input");
+    input.type = "text";
+    input.className = "ps-input";
+    input.value = name;
+    input.setAttribute("aria-label", expression ? "Expression name" : "Gallery title");
+    input.setAttribute("data-ps-rename-input", item.id);
+    const message = doc.createElement("span");
+    message.className = "ps-subtitle";
+    message.setAttribute("aria-live", "polite");
+    const controls = doc.createElement("div");
+    controls.className = "ps-row";
+    const button = (label, action) => {
+      const btn = doc.createElement("button");
+      btn.type = "button";
+      btn.textContent = label;
+      btn.className = "ps-btn ps-btn-sm" + (label === "Save" ? " ps-btn-primary" : "");
+      btn.addEventListener("click", action);
+      controls.appendChild(btn);
+    };
+    const cancel = () => {
+      editing = false;
+      row.classList.remove("ps-renaming");
+      row.replaceChildren(text, pencil);
+      pencil.focus();
+    };
+    function save() {
+      const value = input.value.trim();
+      if (value === name)
+        return cancel();
+      if (!value) {
+        message.textContent = "Enter a name.";
+        return;
+      }
+      if (expression) {
+        const label = normalizeExpressionLabel(value);
+        const others = actions.getSnapshot()?.store.personas[personaId]?.expressions ?? [];
+        if (!label || others.some((e) => e.id !== item.id && e.label.toLowerCase() === label)) {
+          message.textContent = label ? "This label is already in use." : "Include a letter or number.";
+          return;
+        }
+        actions.send({ type: "ps:expr:rename", personaId, expressionId: item.id, label: value });
+      } else {
+        actions.send({ type: "ps:gallery:update_item", personaId, itemId: item.id, patch: { title: value } });
+      }
+    }
+    input.addEventListener("input", () => {
+      const key = expression && normalizeExpressionLabel(input.value);
+      message.textContent = key && key !== input.value.trim() ? "Label: " + key : "";
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.isComposing || event.key !== "Enter" && event.key !== "Escape")
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === "Enter")
+        save();
+      else
+        cancel();
+    });
+    button("Save", save);
+    button("Cancel", cancel);
+    row.classList.add("ps-renaming");
+    row.replaceChildren(input, message, controls);
+    input.focus();
+    input.select();
+  }
+  for (const target of [text, image]) {
+    target.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      begin();
+    });
+    let startX = 0;
+    let startY = 0;
+    target.addEventListener("pointerdown", (event) => {
+      cancelPress();
+      if (event.pointerType === "mouse" || event.isPrimary === false || event.button !== 0)
+        return;
+      startX = event.clientX;
+      startY = event.clientY;
+      press = setTimeout(begin, 500);
+    });
+    target.addEventListener("pointermove", (event) => {
+      if (press && Math.hypot(event.clientX - startX, event.clientY - startY) > 10)
+        cancelPress();
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave"])
+      target.addEventListener(type, cancelPress);
+    target.addEventListener("contextmenu", (event) => {
+      if (press || editing)
+        event.preventDefault();
+    });
+  }
+  if (preview) {
+    image.addEventListener("click", () => {
+      clearTimeout(previewTimer);
+      if (!editing)
+        previewTimer = setTimeout(() => {
+          if (image.isConnected && !editing)
+            preview();
+        }, 300);
+    });
+  }
+  return [image, row];
+}
+
 // src/shared/css-scoper.ts
 var MAX_CUSTOM_CSS_LENGTH = 32768;
 function stripProhibitedControlChars(input) {
@@ -3221,7 +3415,8 @@ function createChatIntegration(ctx, callbacks) {
     const pData = info.personaId && snapshot ? snapshot.store.personas[info.personaId] : undefined;
     const showBadge = Boolean(info.expressionLabel) && Boolean(pData) && pData?.expressionConfig.displayMode !== "portrait_only";
     const targetSrc = info.avatarImageId ? imageUrlFromId(info.avatarImageId) : null;
-    const nextSig = `${info.personaId ?? ""}|${targetSrc ?? ""}|${showBadge ? info.expressionLabel : ""}`;
+    const badgeName = showBadge ? pData?.expressions.find((e) => e.label === info.expressionLabel)?.displayName ?? info.expressionLabel : "";
+    const nextSig = `${info.personaId ?? ""}|${targetSrc ?? ""}|${showBadge ? info.expressionLabel : ""}|${badgeName}`;
     if (info.personaId) {
       if (bubble.getAttribute("data-persona-studio-persona") !== info.personaId) {
         bubble.setAttribute("data-persona-studio-persona", info.personaId);
@@ -3253,16 +3448,16 @@ function createChatIntegration(ctx, callbacks) {
     if (headerSignatures.get(root) === nextSig)
       return;
     headerSignatures.set(root, nextSig);
-    if (showBadge && info.expressionLabel) {
+    if (showBadge && info.expressionLabel && badgeName) {
       const existingBadge = root.querySelector("[data-ps-msg-expression]");
       if (existingBadge) {
-        existingBadge.textContent = info.expressionLabel;
+        existingBadge.textContent = badgeName;
         existingBadge.setAttribute("data-ps-msg-expression", info.expressionLabel);
       } else {
         root.innerHTML = "";
         root.appendChild(el("span", {
           className: "ps-badge",
-          text: info.expressionLabel,
+          text: badgeName,
           attrs: { "data-ps-msg-expression": info.expressionLabel }
         }));
       }
@@ -3316,7 +3511,7 @@ function createChatIntegration(ctx, callbacks) {
     const activeExpr = snapshot && personaId ? resolveEffectiveExpression(snapshot.store, personaId, chatId) : null;
     const queuedExpr = queuedLabel && pData ? pData.expressions.find((e) => e.label.toLowerCase() === queuedLabel.toLowerCase()) ?? null : null;
     const displayExpr = queuedExpr ?? activeExpr;
-    const nextSig = `${queuedLabel ?? ""}|${displayExpr?.imageId ?? ""}|${displayExpr?.label ?? ""}`;
+    const nextSig = `${queuedLabel ?? ""}|${displayExpr?.imageId ?? ""}|${displayExpr?.displayName ?? displayExpr?.label ?? ""}`;
     let btn = composerButtonByRoot.get(root);
     if (!btn || !root.contains(btn)) {
       root.innerHTML = "";
@@ -3341,7 +3536,7 @@ function createChatIntegration(ctx, callbacks) {
     }
     composerSignatures.set(root, nextSig);
     btn.className = queuedLabel ? "ps-composer-btn ps-has-queue" : "ps-composer-btn";
-    const tooltip = queuedLabel ? `Next expression: ${queuedLabel}` : activeExpr ? `Persona expression: ${activeExpr.label}` : "Persona expression & avatar";
+    const tooltip = queuedLabel ? `Next expression: ${queuedExpr?.displayName ?? queuedLabel}` : activeExpr ? `Persona expression: ${activeExpr.displayName ?? activeExpr.label}` : "Persona expression & avatar";
     btn.setAttribute("title", tooltip);
     btn.setAttribute("aria-label", tooltip);
     if (queuedLabel) {
@@ -3353,7 +3548,7 @@ function createChatIntegration(ctx, callbacks) {
     if (displayExpr && queuedLabel) {
       btn.appendChild(el("img", {
         className: "ps-composer-thumb",
-        attrs: { src: imageUrlFromId(displayExpr.imageId), alt: displayExpr.label }
+        attrs: { src: imageUrlFromId(displayExpr.imageId), alt: displayExpr.displayName ?? displayExpr.label }
       }));
       btn.appendChild(el("span", { className: "ps-composer-dot" }));
     } else {
@@ -3376,6 +3571,9 @@ function createChatIntegration(ctx, callbacks) {
     if (!floatPortrait) {
       try {
         floatPortrait = ctx.ui.createFloatWidget({
+          width: 200,
+          height: 324,
+          chromeless: true,
           initialPosition: pData.expressionConfig.portraitPosition,
           touchScrollMode: "guarded"
         });
@@ -3395,13 +3593,30 @@ function createChatIntegration(ctx, callbacks) {
         return;
       }
     }
-    const activeExpr = resolveEffectiveExpression(snapshot.store, personaId, chatId) ?? pData.expressions[0];
+    const current = resolveEffectiveExpression(snapshot.store, personaId, chatId);
+    const activeExpr = current ?? pData.expressions[0];
     const persona = findPersonaSummary(snapshot, personaId);
     const root = floatPortrait.root;
+    root.classList.add("ps-portrait-root");
     root.innerHTML = "";
+    const picker = el("select", {
+      className: "ps-select",
+      attrs: { "aria-label": "Current expression", "data-ps-portrait-picker": "true" },
+      onChange: () => {
+        if (chatId)
+          callbacks.send({ type: "ps:expr:set_active", chatId, personaId, label: picker.value });
+      }
+    }, pData.expressions.map((expr) => el("option", { text: expr.displayName ?? expr.label, attrs: { value: expr.label } })));
+    if (!current) {
+      picker.prepend(el("option", { text: "Choose expression", attrs: { value: "", disabled: "" } }));
+    }
+    picker.value = current?.label ?? "";
+    picker.disabled = !chatId;
+    picker.title = activeExpr.displayName ?? activeExpr.label;
     const container = el("div", { className: "ps-portrait", attrs: { "data-ps-portrait": personaId } }, [
       el("div", { className: "ps-header" }, [
-        el("span", { className: "ps-title", text: persona?.name ?? "Persona" }),
+        el("span", { className: "ps-portrait-name", text: persona?.name ?? "Persona" }),
+        el("span", { className: "ps-subtitle", text: pData.expressionConfig.mode }),
         el("button", {
           className: "ps-btn ps-btn-sm",
           text: "Hide",
@@ -3419,29 +3634,12 @@ function createChatIntegration(ctx, callbacks) {
         className: "ps-portrait-img",
         attrs: {
           src: imageUrlFromId(activeExpr.imageId),
-          alt: activeExpr.label,
+          alt: activeExpr.displayName ?? activeExpr.label,
+          draggable: "false",
           "data-ps-portrait-label": activeExpr.label
         }
       }),
-      el("div", { className: "ps-row" }, [
-        el("span", { className: "ps-badge", text: activeExpr.label }),
-        el("span", { className: "ps-subtitle", text: pData.expressionConfig.mode })
-      ]),
-      el("div", { className: "ps-row" }, pData.expressions.slice(0, 6).map((expr) => el("button", {
-        className: expr.label === activeExpr.label ? "ps-btn ps-btn-sm ps-btn-primary" : "ps-btn ps-btn-sm",
-        text: expr.label,
-        attrs: { type: "button", "data-ps-portrait-expr": expr.label },
-        onClick: () => {
-          if (!chatId)
-            return;
-          callbacks.send({
-            type: "ps:expr:set_active",
-            chatId,
-            personaId,
-            label: expr.label
-          });
-        }
-      })))
+      picker
     ]);
     root.appendChild(container);
   }
@@ -3590,22 +3788,11 @@ function createChatIntegration(ctx, callbacks) {
             title: "Add Gallery Images",
             "data-ps-modal-upload-gallery": "true"
           },
-          onClick: async () => {
-            const picked = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
-            if (picked.length === 0)
-              return;
-            callbacks.send({
-              type: "ps:gallery:upload",
-              personaId,
-              items: picked.map((f) => ({
-                dataUrl: uint8ArrayToDataUrl(f.bytes, f.mimeType),
-                filename: f.name
-              }))
-            });
-          }
+          onClick: () => callbacks.uploads.pick("gallery", personaId)
         }, [svgIcon(UPLOAD_ICON_SVG), el("span", { text: "Add" })]) : null
       ])
     ]);
+    gallerySection.appendChild(callbacks.uploads.status("gallery", personaId));
     const galleryItems = pData?.gallery ?? [];
     let selectedGalleryId = null;
     const lightboxHost = el("div", { className: "ps-col", attrs: { "data-ps-gallery-lightbox": "true" } });
@@ -3670,15 +3857,10 @@ function createChatIntegration(ctx, callbacks) {
       const grid = el("div", { className: "ps-grid" });
       for (const item of galleryItems) {
         grid.appendChild(el("div", { className: "ps-thumb-card", attrs: { "data-ps-gallery-item": item.id } }, [
-          el("img", {
-            className: "ps-thumb-img",
-            attrs: { src: imageUrlFromId(item.imageId), alt: item.title, style: "cursor:pointer" },
-            onClick: () => {
-              selectedGalleryId = item.id;
-              renderLightbox();
-            }
+          ...editableThumbnail(item, personaId, callbacks, () => {
+            selectedGalleryId = item.id;
+            renderLightbox();
           }),
-          el("span", { text: item.title }),
           item.caption ? el("span", { className: "ps-subtitle", text: item.caption }) : null,
           el("div", { className: "ps-row" }, [
             el("button", {
@@ -3745,7 +3927,7 @@ function createChatIntegration(ctx, callbacks) {
         ]),
         el("p", {
           className: "ps-subtitle",
-          text: queuedLabel ? `Next message: ${queuedLabel}` : `Mode: ${pData?.expressionConfig.mode ?? "manual"}`
+          text: queuedLabel ? `Next message: ${pData?.expressions.find((e) => e.label === queuedLabel)?.displayName ?? queuedLabel}` : `Mode: ${pData?.expressionConfig.mode ?? "manual"}`
         })
       ]),
       el("button", {
@@ -3841,11 +4023,7 @@ function createChatIntegration(ctx, callbacks) {
           className: isQueued ? "ps-thumb-card ps-selected" : "ps-thumb-card",
           attrs: { "data-ps-expr-card": expr.label }
         }, [
-          el("img", {
-            className: "ps-thumb-img",
-            attrs: { src: imageUrlFromId(expr.imageId), alt: expr.label }
-          }),
-          el("span", { text: expr.label }),
+          ...editableThumbnail(expr, personaId, callbacks),
           chatId && pData?.expressionConfig.useAsAvatar && pData.expressionConfig.displayMode !== "portrait_only" ? liveExpressionButton(chatId, personaId, expr.label, snapshot?.store.chats[chatId]?.activeExpressionByPersona[personaId] === expr.label, callbacks.send) : null,
           chatId ? el("button", {
             className: "ps-btn ps-btn-sm ps-btn-primary",
@@ -5119,19 +5297,7 @@ function createStudioPanel(ctx, callbacks) {
         className: "ps-btn ps-btn-primary",
         text: "+ Upload Gallery Images",
         attrs: { type: "button", "data-ps-upload-gallery": "true" },
-        onClick: async () => {
-          const files = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
-          if (files.length === 0)
-            return;
-          callbacks.send({
-            type: "ps:gallery:upload",
-            personaId: persona.id,
-            items: files.map((f) => ({
-              dataUrl: uint8ArrayToDataUrl(f.bytes, f.mimeType),
-              filename: f.name
-            }))
-          });
-        }
+        onClick: () => callbacks.uploads.pick("gallery", persona.id)
       }),
       el("button", {
         className: galleryFavoritesOnly ? "ps-btn ps-btn-primary" : "ps-btn",
@@ -5143,6 +5309,7 @@ function createStudioPanel(ctx, callbacks) {
         }
       })
     ]));
+    section.appendChild(callbacks.uploads.status("gallery", persona.id));
     const items = galleryFavoritesOnly ? data.gallery.filter((g) => g.favorite) : data.gallery;
     if (items.length === 0) {
       section.appendChild(el("div", {
@@ -5154,11 +5321,7 @@ function createStudioPanel(ctx, callbacks) {
     const grid = el("div", { className: "ps-grid" });
     for (const item of items) {
       grid.appendChild(el("div", { className: "ps-thumb-card", attrs: { "data-ps-studio-gallery": item.id } }, [
-        el("img", {
-          className: "ps-thumb-img",
-          attrs: { src: imageUrlFromId(item.imageId), alt: item.title }
-        }),
-        el("strong", { text: item.title }),
+        ...editableThumbnail(item, persona.id, callbacks),
         item.caption ? el("span", { className: "ps-subtitle", text: item.caption }) : null,
         el("div", { className: "ps-row" }, [
           el("button", {
@@ -5452,19 +5615,7 @@ function createStudioPanel(ctx, callbacks) {
         className: "ps-btn ps-btn-primary",
         text: "+ Upload Expressions (Batch)",
         attrs: { type: "button", "data-ps-upload-exprs": "true" },
-        onClick: async () => {
-          const files = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
-          if (files.length === 0)
-            return;
-          callbacks.send({
-            type: "ps:expr:upload_batch",
-            personaId: persona.id,
-            items: files.map((f) => ({
-              dataUrl: uint8ArrayToDataUrl(f.bytes, f.mimeType),
-              filename: f.name
-            }))
-          });
-        }
+        onClick: () => callbacks.uploads.pick("expressions", persona.id)
       }),
       chatId && data.expressions.length > 0 && snapshot.grantedPermissions.includes("generation") ? el("button", {
         className: "ps-btn",
@@ -5479,6 +5630,7 @@ function createStudioPanel(ctx, callbacks) {
         }
       }) : null
     ]));
+    section.appendChild(callbacks.uploads.status("expressions", persona.id));
     if (data.expressions.length === 0) {
       section.appendChild(el("div", {
         className: "ps-empty",
@@ -5489,11 +5641,7 @@ function createStudioPanel(ctx, callbacks) {
     const grid = el("div", { className: "ps-grid" });
     for (const expr of data.expressions) {
       grid.appendChild(el("div", { className: "ps-thumb-card", attrs: { "data-ps-studio-expr": expr.label } }, [
-        el("img", {
-          className: "ps-thumb-img",
-          attrs: { src: imageUrlFromId(expr.imageId), alt: expr.label }
-        }),
-        el("strong", { text: expr.label }),
+        ...editableThumbnail(expr, persona.id, callbacks),
         el("div", { className: "ps-row" }, [
           chatId && avatar === "live" ? liveExpressionButton(chatId, persona.id, expr.label, snapshot.store.chats[chatId]?.activeExpressionByPersona[persona.id] === expr.label, callbacks.send) : null,
           chatId ? el("button", {
@@ -6254,6 +6402,129 @@ function createStudioPanel(ctx, callbacks) {
   };
 }
 
+// src/frontend/image-uploads.ts
+function createImageUploads(ctx) {
+  let pending = null;
+  let stopped = false;
+  let busy = false;
+  let sequence = 0;
+  let status = "";
+  let destination;
+  let owner;
+  const outputs = new Map;
+  function report(message) {
+    status = message;
+    for (const [node, target] of outputs) {
+      if (!node.isConnected)
+        outputs.delete(node);
+      else
+        node.textContent = target.kind === destination && target.persona === owner ? status : "";
+    }
+  }
+  function transfer(part) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish("No response from Lumiverse."), 60000);
+      function finish(error) {
+        clearTimeout(timer);
+        pending = null;
+        if (error)
+          reject(new Error(error));
+        else
+          resolve();
+      }
+      pending = { id: part.transferId, index: part.index, finish };
+      try {
+        ctx.sendToBackend(part);
+      } catch (err) {
+        finish(String(err));
+      }
+    });
+  }
+  async function pick(kind, personaId) {
+    if (stopped)
+      return;
+    if (busy) {
+      for (const [node, target] of outputs) {
+        if (target.kind === kind && target.persona === personaId)
+          node.textContent = "An upload is already in progress.";
+      }
+      return;
+    }
+    busy = true;
+    destination = kind;
+    owner = personaId;
+    report("");
+    try {
+      const files = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
+      if (!files.length || stopped)
+        return;
+      const failed = [];
+      let saved = 0;
+      for (const [i, file] of files.entries()) {
+        if (stopped)
+          return;
+        report(`Uploading ${i + 1} of ${files.length} · ${file.name}`);
+        try {
+          if (!file.bytes.length)
+            throw new Error("Empty file.");
+          const url = uint8ArrayToDataUrl(file.bytes, file.mimeType);
+          const transferId = `${Date.now()}-${++sequence}`;
+          for (let offset = 0;offset < url.length; offset += UPLOAD_PART_CHARS) {
+            if (stopped)
+              return;
+            await transfer({
+              type: "ps:upload:part",
+              transferId,
+              personaId,
+              destination: kind,
+              filename: file.name,
+              data: url.slice(offset, offset + UPLOAD_PART_CHARS),
+              index: offset / UPLOAD_PART_CHARS,
+              last: offset + UPLOAD_PART_CHARS >= url.length
+            });
+          }
+          saved++;
+        } catch (err) {
+          failed.push(`${file.name} (${err instanceof Error ? err.message : String(err)})`);
+        }
+      }
+      if (stopped)
+        return;
+      report(`Uploaded ${saved} of ${files.length}.` + (failed.length ? " Failed: " + failed.join(", ") : ""));
+      ctx.sendToBackend({ type: "ps:refresh", activeChatId: ctx.getActiveChat()?.chatId ?? null });
+    } catch (err) {
+      if (!stopped)
+        report(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      busy = false;
+    }
+  }
+  return {
+    pick,
+    status(kind, persona) {
+      for (const node of outputs.keys())
+        if (!node.isConnected)
+          outputs.delete(node);
+      const node = el("div", {
+        className: "ps-upload-status",
+        attrs: { role: "status" },
+        text: kind === destination && persona === owner ? status : ""
+      });
+      outputs.set(node, { kind, persona });
+      return node;
+    },
+    acknowledge(message) {
+      if (pending?.id === message.transferId && pending.index === message.index)
+        pending.finish(message.error);
+    },
+    destroy() {
+      stopped = true;
+      pending?.finish("Extension closed.");
+      outputs.clear();
+    }
+  };
+}
+
 // src/frontend.ts
 function setup(ctx) {
   let latestSnapshot = null;
@@ -6265,6 +6536,8 @@ function setup(ctx) {
     ctx.sendToBackend(msg);
   };
   let studioPanel = null;
+  const uploads = createImageUploads(ctx);
+  disposers.push(uploads.destroy);
   const addonFoldersEnhancer = createAddonFoldersEnhancer(ctx, {
     getSnapshot: () => latestSnapshot,
     send,
@@ -6273,6 +6546,7 @@ function setup(ctx) {
     }
   });
   const chatIntegration = createChatIntegration(ctx, {
+    uploads,
     getSnapshot: () => latestSnapshot,
     send,
     openStudio: (personaId, tab) => {
@@ -6283,6 +6557,7 @@ function setup(ctx) {
     }
   });
   studioPanel = createStudioPanel(ctx, {
+    uploads,
     getSnapshot: () => latestSnapshot,
     getModelsForConnection: (connectionId) => modelsByConnection.get(connectionId) ?? [],
     send,
@@ -6300,6 +6575,9 @@ function setup(ctx) {
     if (!isBackendMessage(raw))
       return;
     switch (raw.type) {
+      case "ps:upload:ack":
+        uploads.acknowledge(raw);
+        break;
       case "ps:snapshot":
         if (raw.regexSavedFor)
           studioPanel?.regexSaved(raw.regexSavedFor);

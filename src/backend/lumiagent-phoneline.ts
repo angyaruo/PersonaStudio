@@ -24,6 +24,7 @@ import {
   type SignaturePosition,
 } from "../shared/types";
 import type { PerUserStoreManager } from "./store";
+import { renameExpression } from "./expressions-engine";
 
 type PersonaExpressionConfig = PersonaStudioData["expressionConfig"];
 type ExpressionMode = PersonaExpressionConfig["mode"];
@@ -1863,24 +1864,7 @@ async function handleWriteField(
               writeErr = "Expression label must be a string.";
               return;
             }
-            const normalized = normalizeExpressionLabel(value);
-            if (!normalized) {
-              writeErr = "Expression label cannot be empty.";
-              return;
-            }
-            const prevLabel = expr.label;
-            expr.label = normalized;
-            if (data.expressionConfig.fallbackLabel === prevLabel) {
-              data.expressionConfig.fallbackLabel = normalized;
-            }
-            for (const cs of Object.values(s.chats)) {
-              if (cs.activeExpressionByPersona[pid] === prevLabel) {
-                cs.activeExpressionByPersona[pid] = normalized;
-              }
-              if (cs.queuedNextExpressionByPersona[pid] === prevLabel) {
-                cs.queuedNextExpressionByPersona[pid] = normalized;
-              }
-            }
+            writeErr = renameExpression(s, pid, expr, value);
             break;
           }
           case "isFallback": {
