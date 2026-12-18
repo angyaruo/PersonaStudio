@@ -19,6 +19,7 @@ import {
   resolveEffectiveAltAvatar,
   type FrontendToBackendMessage,
   type PersonaMessageStyleConfig,
+  type PersonaRegexRule,
   type PersonaStudioData,
   type PersonaStudioSnapshot,
   type PersonaStyleMode,
@@ -97,10 +98,15 @@ export function createStudioPanel(
   let removeTabPreviewStyle: (() => void) | null = null;
   let activeBoxModal: BoxStudioModalController | null = null;
   const styleDrafts = new Map<string, Partial<StyleForm>>();
-  const regexDrafts = new Map<string, ReturnType<typeof regexDraft>>();
-  const regexEdits = new Map<string, ReturnType<typeof regexDraft>>();
-  const finishRegexEdit = (personaId: string) => {
-    if (!regexEdits.delete(personaId)) regexDrafts.delete(personaId);
+  type RegexDraft = ReturnType<typeof regexDraft>;
+  const regexDrafts = new Map<string, Map<string, RegexDraft>>();
+  const pendingRegexSaves = new Map<string, RegexDraft>();
+  let activeRegexDraft: RegexDraft | null = null;
+  const finishRegexEdit = (personaId: string, draft: RegexDraft) => {
+    const drafts = regexDrafts.get(personaId);
+    const key = draft.id ?? "";
+    if (drafts?.get(key) === draft) drafts.delete(key);
+    if (activeRegexDraft === draft) activeRegexDraft = null;
   };
   let destroyEditor: (() => void) | null = null;
   const pendingStyleSaves = new Map<string, { id: string; form: StyleForm }>();
@@ -119,6 +125,7 @@ export function createStudioPanel(
 
   disposers.push(
     drawerHandle.onActivate(() => {
+      activeRegexDraft = null;
       callbacks.send({
         type: "ps:refresh",
         activeChatId: ctx.getActiveChat()?.chatId ?? null,
@@ -497,11 +504,7 @@ export function createStudioPanel(
             attrs: { "data-ps-studio-avatar": alt.id },
           },
           [
-            el("img", {
-              className: "ps-thumb-img",
-              attrs: { src: imageUrlFromId(alt.imageId), alt: alt.label },
-            }),
-            el("strong", { text: alt.label }),
+            ...editableThumbnail(alt, persona.id, callbacks, { alternate: true }),
             el("div", { className: "ps-row" }, [
               chatId
                 ? el("button", {
@@ -1045,23 +1048,44 @@ export function createStudioPanel(
       ]),
     );
 
-    const editor = el("div", { className: "ps-card ps-rx-editor" });
-    section.appendChild(editor);
     container.appendChild(section);
-    const draft = regexEdits.get(persona.id) ?? regexDrafts.get(persona.id) ?? regexDraft();
-    if (!draft.id) regexDrafts.set(persona.id, draft);
-    const folders = [...new Set([
-      ...data.regexRules.map(rule => rule.folder ?? ""),
-      ...snapshot.libraryRegexes.map(rule => rule.folder),
-      draft.folder,
-    ].filter(Boolean))].sort();
-    destroyEditor = mountRegexEditor(ctx, editor, draft, folders,
-      rule => callbacks.send({ type: "ps:regex:upsert", personaId: persona.id, activeChatId: chatId, rule }),
-      () => {
-        finishRegexEdit(persona.id);
-        render(callbacks.getSnapshot(), null);
-      },
-    );
+    const drafts = regexDrafts.get(persona.id) ?? new Map<string, RegexDraft>();
+    const draft = activeRegexDraft;
+    if (draft && drafts.get(draft.id ?? "") === draft) {
+      const editor = el("div", { className: "ps-card ps-rx-editor" });
+      section.appendChild(editor);
+      const folders = [...new Set([
+        ...data.regexRules.map(rule => rule.folder ?? ""),
+        ...snapshot.libraryRegexes.map(rule => rule.folder),
+        draft.folder,
+      ].filter(Boolean))].sort();
+      destroyEditor = mountRegexEditor(ctx, editor, draft, folders,
+        rule => {
+          pendingRegexSaves.set(persona.id, draft);
+          callbacks.send({ type: "ps:regex:upsert", personaId: persona.id, activeChatId: chatId, rule });
+        },
+        () => {
+          finishRegexEdit(persona.id, draft);
+          render(callbacks.getSnapshot(), null);
+        },
+      );
+      return;
+    }
+
+    const openEditor = (rule?: PersonaRegexRule) => {
+      const key = rule?.id ?? "";
+      activeRegexDraft = drafts.get(key) ?? regexDraft(rule);
+      drafts.set(key, activeRegexDraft);
+      regexDrafts.set(persona.id, drafts);
+      render(callbacks.getSnapshot(), null);
+      drawerHandle.root.querySelector(".ps-rx-editor")?.scrollIntoView?.({ block: "nearest" });
+    };
+    section.appendChild(el("button", {
+      className: "ps-btn ps-btn-primary",
+      text: drafts.has("") ? "Resume new regex" : "+ New regex",
+      attrs: { type: "button", "data-ps-new-regex": "true" },
+      onClick: () => openEditor(),
+    }));
 
     // Import copy from existing regex library (read-only)
     const importable = snapshot.libraryRegexes.filter((r) => !r.managedByPersonaStudio);
@@ -1077,8 +1101,8 @@ export function createStudioPanel(
         ),
       );
       section.appendChild(
-        el("div", { className: "ps-row" }, [
-          el("span", { className: "ps-subtitle", text: "Import copy from library:" }),
+        el("details", {}, [
+          el("summary", { className: "ps-subtitle", text: "Import from library" }),
           importSel,
           el("button", {
             className: "ps-btn ps-btn-sm",
@@ -1109,7 +1133,6 @@ export function createStudioPanel(
     }
 
     for (const rule of data.regexRules) {
-      if (draft.id === rule.id) continue;
       section.appendChild(
         el("div", { className: "ps-card", attrs: { "data-ps-regex-rule": rule.id } }, [
           el("div", { className: "ps-header" }, [
@@ -1118,17 +1141,15 @@ export function createStudioPanel(
               el("button", {
                 className: "ps-btn ps-btn-sm", text: "Edit",
                 attrs: { type: "button", "data-ps-edit-regex": rule.id },
-                onClick: () => {
-                  regexEdits.set(persona.id, regexDraft(rule));
-                  render(callbacks.getSnapshot(), null);
-                  drawerHandle.root.querySelector(".ps-rx-editor")?.scrollIntoView?.({ block: "nearest" });
-                },
+                onClick: () => openEditor(rule),
               }),
               el("button", {
                 className: rule.disabled ? "ps-btn ps-btn-sm" : "ps-btn ps-btn-sm ps-btn-primary",
                 text: rule.disabled ? "Enable" : "Disable",
                 attrs: { type: "button" },
                 onClick: () => {
+                  const edit = drafts.get(rule.id);
+                  if (edit) edit.disabled = !rule.disabled;
                   callbacks.send({
                     type: "ps:regex:toggle",
                     personaId: persona.id,
@@ -1143,6 +1164,7 @@ export function createStudioPanel(
                 text: "Delete",
                 attrs: { type: "button" },
                 onClick: () => {
+                  drafts.delete(rule.id);
                   callbacks.send({
                     type: "ps:regex:delete",
                     personaId: persona.id,
@@ -1564,6 +1586,7 @@ export function createStudioPanel(
         attrs: { "data-ps-persona-selector": "true" },
         onChange: (ev) => {
           selectedPersonaId = (ev.target as HTMLSelectElement).value || null;
+          activeRegexDraft = null;
           render(callbacks.getSnapshot(), lastNotice);
         },
       },
@@ -1628,6 +1651,7 @@ export function createStudioPanel(
             },
             onClick: () => {
               activeTab = t.id;
+              activeRegexDraft = null;
               render(callbacks.getSnapshot(), lastNotice);
             },
           },
@@ -1671,6 +1695,7 @@ export function createStudioPanel(
   function focusPersonaTab(personaId: string, tab: StudioTabId): void {
     selectedPersonaId = personaId;
     activeTab = tab;
+    activeRegexDraft = null;
     drawerHandle.activate();
     render(callbacks.getSnapshot(), lastNotice);
   }
@@ -1678,7 +1703,7 @@ export function createStudioPanel(
   function destroy(): void {
     destroyEditor?.();
     regexDrafts.clear();
-    regexEdits.clear();
+    pendingRegexSaves.clear();
     captureStyleDraft = null;
     styleDrafts.clear();
     pendingStyleSaves.clear();
@@ -1694,7 +1719,11 @@ export function createStudioPanel(
 
   return {
     render,
-    regexSaved: finishRegexEdit,
+    regexSaved: personaId => {
+      const draft = pendingRegexSaves.get(personaId);
+      if (draft) finishRegexEdit(personaId, draft);
+      pendingRegexSaves.delete(personaId);
+    },
     focusPersonaTab,
     destroy,
   };

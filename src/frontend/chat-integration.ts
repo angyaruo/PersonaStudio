@@ -7,6 +7,7 @@ import type {
 import { resolveEffectivePersonaRawCss } from "../shared/box-studio";
 import type { ImageUploads } from "./image-uploads";
 import { editableThumbnail } from "./rename-image";
+import { addPortraitCorners, initialPortraitSize } from "./portrait-resize";
 import {
   renderSignatureHtml,
   scopeCssToPersonaUserMessages,
@@ -98,6 +99,7 @@ export function createChatIntegration(
 
   let removeCustomCssStyle: (() => void) | null = null;
   let floatPortrait: SpindleFloatWidgetHandle | null = null;
+  let portraitOwner: string | null = null;
   let floatPortraitDragUnsub: (() => void) | null = null;
   let activeModal: SpindleModalHandle | null = null;
   let activeModalKind:
@@ -116,6 +118,7 @@ export function createChatIntegration(
   }
 
   function destroyFloatPortrait(): void {
+    portraitOwner = null;
     if (floatPortraitDragUnsub) {
       floatPortraitDragUnsub();
       floatPortraitDragUnsub = null;
@@ -183,8 +186,8 @@ export function createChatIntegration(
     const chatId = getActiveChatId(ctx, snapshot);
     const chatState = chatId && snapshot ? snapshot.store.chats[chatId] : undefined;
     const stamp = chatState?.messageVisuals[messageId];
-    const avatar = bubble.querySelector('img[data-ps-orig-src], [class*="avatar" i] img, img[class*="avatar" i]');
-    const original = avatar?.getAttribute("data-ps-orig-src") ?? avatar?.getAttribute("src") ?? "";
+    const avatar = bubble.querySelector('[class*="avatar" i] img, img[class*="avatar" i]');
+    const original = avatar?.getAttribute("src") ?? "";
     const personaId = snapshot ? stamp?.personaId ?? bubble.getAttribute("data-persona-id")
       ?? extractPersonaIdFromAvatarUrl(original) ?? snapshot.activePersonaId : null;
     const persona = findPersonaSummary(snapshot, personaId);
@@ -243,9 +246,9 @@ export function createChatIntegration(
       bubble.removeAttribute("data-persona-studio-persona");
     }
 
-    // Swap main avatar <img> and blurred background <img> (works with both plain classes and
-    // Lumiverse's Vite CSS-Module hashed classes like `_avatar_abc12_4` / `_avatarBgImg_def34_9`),
-    // while strictly excluding any <img> inside the message text body or extension slots.
+    // LazyImage owns src, its decode lifecycle and its loading indicator. Only
+    // change the painted image so a host refresh never restarts that request.
+    const replacement = targetSrc ? `url("${targetSrc}")` : "";
     for (const img of Array.from(bubble.querySelectorAll("img"))) {
       if (
         img.closest("[data-spindle-ext]")
@@ -257,25 +260,16 @@ export function createChatIntegration(
       ) {
         continue;
       }
-      const currentSrc = img.getAttribute("src") ?? "";
-      const isAvatarImg =
-        img.hasAttribute("data-ps-orig-src")
-        || /\/api\/v1\/personas\//i.test(currentSrc)
-        || /avatar/i.test(img.className)
-        || img.closest('[class*="avatar" i]') !== null;
-      if (!isAvatarImg) continue;
-
-      const origSrc = img.getAttribute("data-ps-orig-src");
-      if (targetSrc) {
-        if (origSrc === null) {
-          img.setAttribute("data-ps-orig-src", currentSrc);
+      const avatar = img.closest('[class*="avatar" i]');
+      const kind = avatar && /avatarBg/i.test(avatar.className) ? "background" : "main";
+      if (replacement && (avatar || /\/api\/v1\/personas\//i.test(img.getAttribute("src") ?? ""))) {
+        if (img.style.getPropertyValue("--ps-avatar-image") !== replacement) {
+          img.style.setProperty("--ps-avatar-image", replacement);
         }
-        if (currentSrc !== targetSrc) {
-          img.setAttribute("src", targetSrc);
-        }
-      } else if (origSrc !== null) {
-        img.setAttribute("src", origSrc);
-        img.removeAttribute("data-ps-orig-src");
+        if (img.dataset.psAvatar !== kind) img.dataset.psAvatar = kind;
+      } else if (img.hasAttribute("data-ps-avatar")) {
+        img.removeAttribute("data-ps-avatar");
+        img.style.removeProperty("--ps-avatar-image");
       }
     }
 
@@ -457,22 +451,25 @@ export function createChatIntegration(
       return;
     }
 
+    if (portraitOwner !== personaId) destroyFloatPortrait();
     if (!floatPortrait) {
       try {
+        const size = initialPortraitSize(ctx, pData.expressionConfig.portraitSize);
         floatPortrait = ctx.ui.createFloatWidget({
-          width: 200,
-          height: 324,
+          ...size,
           chromeless: true,
           initialPosition: pData.expressionConfig.portraitPosition,
           touchScrollMode: "guarded",
         });
+        portraitOwner = personaId;
+        floatPortrait.root.classList.add("ps-portrait-root");
+        addPortraitCorners(ctx, floatPortrait, size, (portraitSize, portraitPosition) => {
+          callbacks.send({ type: "ps:expr:update_config", personaId, patch: { portraitSize, portraitPosition } });
+        });
         floatPortraitDragUnsub = floatPortrait.onDragEnd((pos) => {
-          const latest = callbacks.getSnapshot();
-          const pid = latest?.activePersonaId;
-          if (!pid) return;
           callbacks.send({
             type: "ps:expr:update_config",
-            personaId: pid,
+            personaId,
             patch: { portraitPosition: { x: Math.round(pos.x), y: Math.round(pos.y) } },
           });
         });
@@ -486,8 +483,6 @@ export function createChatIntegration(
     const activeExpr = current ?? pData.expressions[0];
     const persona = findPersonaSummary(snapshot, personaId);
     const root = floatPortrait.root;
-    root.classList.add("ps-portrait-root");
-    root.innerHTML = "";
 
     const picker = el("select", {
       className: "ps-select",
@@ -531,7 +526,9 @@ export function createChatIntegration(
       }),
       picker,
     ]);
-    root.appendChild(container);
+    const previous = root.querySelector(".ps-portrait");
+    if (previous) previous.replaceWith(container);
+    else root.prepend(container);
   }
 
   // -------------------------------------------------------------------------
@@ -665,11 +662,7 @@ export function createChatIntegration(
             attrs: { "data-ps-avatar-card": alt.id },
           },
           [
-            el("img", {
-              className: "ps-thumb-img",
-              attrs: { src: imageUrlFromId(alt.imageId), alt: alt.label },
-            }),
-            el("span", { text: alt.label }),
+            ...editableThumbnail(alt, personaId, callbacks, { alternate: true }),
             el("div", { className: "ps-row" }, [
               chatId
                 ? el("button", {
@@ -803,9 +796,11 @@ export function createChatIntegration(
       for (const item of galleryItems) {
         grid.appendChild(
           el("div", { className: "ps-thumb-card", attrs: { "data-ps-gallery-item": item.id } }, [
-            ...editableThumbnail(item, personaId, callbacks, () => {
-              selectedGalleryId = item.id;
-              renderLightbox();
+            ...editableThumbnail(item, personaId, callbacks, {
+              preview: () => {
+                selectedGalleryId = item.id;
+                renderLightbox();
+              },
             }),
             item.caption ? el("span", { className: "ps-subtitle", text: item.caption }) : null,
             el("div", { className: "ps-row" }, [

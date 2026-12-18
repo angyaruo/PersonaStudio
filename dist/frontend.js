@@ -20,7 +20,8 @@ function createDefaultExpressionConfig() {
     sidecarModel: null,
     fallbackLabel: null,
     portraitVisible: true,
-    portraitPosition: { x: 24, y: 120 }
+    portraitPosition: { x: 24, y: 120 },
+    portraitSize: { width: 200, height: 324 }
   };
 }
 function createDefaultBoxBuilderConfig() {
@@ -627,6 +628,16 @@ var PERSONA_STUDIO_CSS = `
   background: rgba(0, 0, 0, 0.25);
 }
 
+[data-part="user"] img[data-ps-avatar] { content: var(--ps-avatar-image) !important; }
+[data-part="user"] img[data-ps-avatar="main"] {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+/* LazyImage places its absolute loading indicator immediately before the image. */
+[data-part="user"] div[style*="position: absolute"]:has(+ img[data-ps-avatar="main"]) {
+  display: none !important;
+}
+
 .ps-badge {
   max-width: 100%;
   box-sizing: border-box;
@@ -943,7 +954,35 @@ var PERSONA_STUDIO_CSS = `
 }
 
 /* Floating Sprite Portrait */
-.ps-portrait-root { width: 100%; height: 100%; }
+.ps-portrait-root { position: relative; width: 100%; height: 100%; }
+.ps-portrait-corner {
+  position: absolute;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  color: var(--lumiverse-text, #eceef5);
+  opacity: 0.55;
+}
+.ps-portrait-corner::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 2px 0 0 2px;
+  border-radius: 6px 0 0;
+}
+.ps-portrait-corner:hover, .ps-portrait-corner:focus-visible, .ps-portrait-corner:active { opacity: 1; }
+.ps-portrait-corner[data-ps-corner="nw"] { top: 0; left: 0; cursor: nwse-resize; }
+.ps-portrait-corner[data-ps-corner="ne"] { top: 0; right: 0; transform: rotate(90deg); cursor: nesw-resize; }
+.ps-portrait-corner[data-ps-corner="se"] { bottom: 0; right: 0; transform: rotate(180deg); cursor: nwse-resize; }
+.ps-portrait-corner[data-ps-corner="sw"] { bottom: 0; left: 0; transform: rotate(270deg); cursor: nesw-resize; }
 .ps-portrait {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -2823,9 +2862,9 @@ function normalizeExpressionLabel(raw) {
 
 // src/frontend/rename-image.ts
 var PENCIL = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m15 5 4 4M3 21l5-1L21 7a2.8 2.8 0 0 0-4-4L4 16z"/></svg>';
-function editableThumbnail(item, personaId, actions, preview) {
-  const expression = "label" in item;
-  const name = expression ? item.displayName ?? item.label : item.title;
+function editableThumbnail(item, personaId, actions, { preview, alternate = false } = {}) {
+  const expression = !alternate && "label" in item;
+  const name = "title" in item ? item.title : ("displayName" in item ? item.displayName : null) ?? item.label;
   const hint = "Double-click or press and hold to rename";
   const image = el("img", {
     className: "ps-thumb-img ps-rename-target",
@@ -2856,7 +2895,7 @@ function editableThumbnail(item, personaId, actions, preview) {
     input.type = "text";
     input.className = "ps-input";
     input.value = name;
-    input.setAttribute("aria-label", expression ? "Expression name" : "Gallery title");
+    input.setAttribute("aria-label", alternate ? "Alternate avatar name" : expression ? "Expression name" : "Gallery title");
     input.setAttribute("data-ps-rename-input", item.id);
     const message = doc.createElement("span");
     message.className = "ps-subtitle";
@@ -2885,7 +2924,9 @@ function editableThumbnail(item, personaId, actions, preview) {
         message.textContent = "Enter a name.";
         return;
       }
-      if (expression) {
+      if (alternate) {
+        actions.send({ type: "ps:avatar:rename", personaId, avatarId: item.id, label: value });
+      } else if (expression) {
         const label = normalizeExpressionLabel(value);
         const others = actions.getSnapshot()?.store.personas[personaId]?.expressions ?? [];
         if (!label || others.some((e) => e.id !== item.id && e.label.toLowerCase() === label)) {
@@ -2955,6 +2996,105 @@ function editableThumbnail(item, personaId, actions, preview) {
     });
   }
   return [image, row];
+}
+
+// src/frontend/portrait-resize.ts
+var INSET = 12;
+function viewport(ctx) {
+  return ctx.ui.geometry?.layoutViewportSize?.() ?? { width: window.innerWidth, height: window.innerHeight };
+}
+function fit(size, bounds) {
+  return {
+    width: Math.max(1, Math.min(Math.floor(bounds.width), Math.max(156, Math.round(size.width)))),
+    height: Math.max(1, Math.min(Math.floor(bounds.height), Math.max(180, Math.round(size.height))))
+  };
+}
+function initialPortraitSize(ctx, size) {
+  const view = viewport(ctx);
+  return fit(size, { width: view.width - 2 * INSET, height: view.height - 2 * INSET });
+}
+function addPortraitCorners(ctx, widget, initial, save) {
+  const { root } = widget;
+  let size = initial;
+  let drag = null;
+  function measure() {
+    const rect = ctx.ui.geometry?.layoutElementRect?.(root);
+    if (rect?.width && rect.height) {
+      return { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
+    }
+    return { ...widget.getPosition(), width: root.offsetWidth || size.width, height: root.offsetHeight || size.height };
+  }
+  function apply(rect) {
+    size = { width: rect.width, height: rect.height };
+    widget.setSize(rect.width, rect.height);
+    widget.moveTo(rect.x, rect.y);
+  }
+  for (const corner of ["nw", "ne", "sw", "se"]) {
+    let resize = function(start, dx, dy) {
+      const view = viewport(ctx);
+      const right = start.x + start.width;
+      const bottom = start.y + start.height;
+      const next = fit({
+        width: start.width + (west ? -dx : dx),
+        height: start.height + (north ? -dy : dy)
+      }, {
+        width: (west ? right : view.width - start.x) - INSET,
+        height: (north ? bottom : view.height - start.y) - INSET
+      });
+      apply({ ...next, x: west ? right - next.width : start.x, y: north ? bottom - next.height : start.y });
+    }, finish = function(event) {
+      if (!drag || drag.corner !== corner || drag.pointer !== event.pointerId)
+        return;
+      const { start } = drag;
+      drag = null;
+      if (event.type !== "pointerup")
+        apply(start);
+      else if (start.width !== size.width || start.height !== size.height)
+        save(size, widget.getPosition());
+    };
+    const west = corner.endsWith("w");
+    const north = corner.startsWith("n");
+    const label = `Resize portrait from ${north ? "top" : "bottom"} ${west ? "left" : "right"}`;
+    const handle = el("button", {
+      className: "ps-portrait-corner",
+      attrs: {
+        type: "button",
+        "data-ps-corner": corner,
+        "aria-label": label,
+        title: label + " (drag or use arrow keys)"
+      }
+    });
+    handle.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (drag || event.button !== 0 || event.isPrimary === false || widget.isFullscreen())
+        return;
+      handle.setPointerCapture?.(event.pointerId);
+      drag = { pointer: event.pointerId, corner, x: event.clientX, y: event.clientY, start: measure() };
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (!drag || drag.corner !== corner || drag.pointer !== event.pointerId)
+        return;
+      const scale = ctx.ui.geometry?.getUiScale?.() || 1;
+      resize(drag.start, (event.clientX - drag.x) / scale, (event.clientY - drag.y) / scale);
+    });
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("pointercancel", finish);
+    handle.addEventListener("lostpointercapture", finish);
+    handle.addEventListener("keydown", (event) => {
+      if (drag || widget.isFullscreen())
+        return;
+      const dx = event.key === "ArrowRight" ? 8 : event.key === "ArrowLeft" ? -8 : 0;
+      const dy = event.key === "ArrowDown" ? 8 : event.key === "ArrowUp" ? -8 : 0;
+      if (!dx && !dy)
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      resize(measure(), dx, dy);
+      save(size, widget.getPosition());
+    });
+    root.appendChild(handle);
+  }
 }
 
 // src/shared/css-scoper.ts
@@ -3312,6 +3452,7 @@ function createChatIntegration(ctx, callbacks) {
   let lastCustomCssString = "";
   let removeCustomCssStyle = null;
   let floatPortrait = null;
+  let portraitOwner = null;
   let floatPortraitDragUnsub = null;
   let activeModal = null;
   let activeModalKind = null;
@@ -3325,6 +3466,7 @@ function createChatIntegration(ctx, callbacks) {
     }
   }
   function destroyFloatPortrait() {
+    portraitOwner = null;
     if (floatPortraitDragUnsub) {
       floatPortraitDragUnsub();
       floatPortraitDragUnsub = null;
@@ -3375,8 +3517,8 @@ function createChatIntegration(ctx, callbacks) {
     const chatId = getActiveChatId(ctx, snapshot);
     const chatState = chatId && snapshot ? snapshot.store.chats[chatId] : undefined;
     const stamp = chatState?.messageVisuals[messageId];
-    const avatar = bubble.querySelector('img[data-ps-orig-src], [class*="avatar" i] img, img[class*="avatar" i]');
-    const original = avatar?.getAttribute("data-ps-orig-src") ?? avatar?.getAttribute("src") ?? "";
+    const avatar = bubble.querySelector('[class*="avatar" i] img, img[class*="avatar" i]');
+    const original = avatar?.getAttribute("src") ?? "";
     const personaId = snapshot ? stamp?.personaId ?? bubble.getAttribute("data-persona-id") ?? extractPersonaIdFromAvatarUrl(original) ?? snapshot.activePersonaId : null;
     const persona = findPersonaSummary(snapshot, personaId);
     const pData = personaId && snapshot ? snapshot.store.personas[personaId] : undefined;
@@ -3424,25 +3566,22 @@ function createChatIntegration(ctx, callbacks) {
     } else if (bubble.hasAttribute("data-persona-studio-persona")) {
       bubble.removeAttribute("data-persona-studio-persona");
     }
+    const replacement = targetSrc ? `url("${targetSrc}")` : "";
     for (const img of Array.from(bubble.querySelectorAll("img"))) {
       if (img.closest("[data-spindle-ext]") || img.closest(".message-body") || img.closest(".ps-sig-slot") || img.closest('[class*="markdown" i]') || img.closest('[class*="messageText" i]') || img.closest('[class*="messageBody" i]')) {
         continue;
       }
-      const currentSrc = img.getAttribute("src") ?? "";
-      const isAvatarImg = img.hasAttribute("data-ps-orig-src") || /\/api\/v1\/personas\//i.test(currentSrc) || /avatar/i.test(img.className) || img.closest('[class*="avatar" i]') !== null;
-      if (!isAvatarImg)
-        continue;
-      const origSrc = img.getAttribute("data-ps-orig-src");
-      if (targetSrc) {
-        if (origSrc === null) {
-          img.setAttribute("data-ps-orig-src", currentSrc);
+      const avatar = img.closest('[class*="avatar" i]');
+      const kind = avatar && /avatarBg/i.test(avatar.className) ? "background" : "main";
+      if (replacement && (avatar || /\/api\/v1\/personas\//i.test(img.getAttribute("src") ?? ""))) {
+        if (img.style.getPropertyValue("--ps-avatar-image") !== replacement) {
+          img.style.setProperty("--ps-avatar-image", replacement);
         }
-        if (currentSrc !== targetSrc) {
-          img.setAttribute("src", targetSrc);
-        }
-      } else if (origSrc !== null) {
-        img.setAttribute("src", origSrc);
-        img.removeAttribute("data-ps-orig-src");
+        if (img.dataset.psAvatar !== kind)
+          img.dataset.psAvatar = kind;
+      } else if (img.hasAttribute("data-ps-avatar")) {
+        img.removeAttribute("data-ps-avatar");
+        img.style.removeProperty("--ps-avatar-image");
       }
     }
     if (headerSignatures.get(root) === nextSig)
@@ -3568,23 +3707,26 @@ function createChatIntegration(ctx, callbacks) {
       destroyFloatPortrait();
       return;
     }
+    if (portraitOwner !== personaId)
+      destroyFloatPortrait();
     if (!floatPortrait) {
       try {
+        const size = initialPortraitSize(ctx, pData.expressionConfig.portraitSize);
         floatPortrait = ctx.ui.createFloatWidget({
-          width: 200,
-          height: 324,
+          ...size,
           chromeless: true,
           initialPosition: pData.expressionConfig.portraitPosition,
           touchScrollMode: "guarded"
         });
+        portraitOwner = personaId;
+        floatPortrait.root.classList.add("ps-portrait-root");
+        addPortraitCorners(ctx, floatPortrait, size, (portraitSize, portraitPosition) => {
+          callbacks.send({ type: "ps:expr:update_config", personaId, patch: { portraitSize, portraitPosition } });
+        });
         floatPortraitDragUnsub = floatPortrait.onDragEnd((pos) => {
-          const latest = callbacks.getSnapshot();
-          const pid = latest?.activePersonaId;
-          if (!pid)
-            return;
           callbacks.send({
             type: "ps:expr:update_config",
-            personaId: pid,
+            personaId,
             patch: { portraitPosition: { x: Math.round(pos.x), y: Math.round(pos.y) } }
           });
         });
@@ -3597,8 +3739,6 @@ function createChatIntegration(ctx, callbacks) {
     const activeExpr = current ?? pData.expressions[0];
     const persona = findPersonaSummary(snapshot, personaId);
     const root = floatPortrait.root;
-    root.classList.add("ps-portrait-root");
-    root.innerHTML = "";
     const picker = el("select", {
       className: "ps-select",
       attrs: { "aria-label": "Current expression", "data-ps-portrait-picker": "true" },
@@ -3641,7 +3781,11 @@ function createChatIntegration(ctx, callbacks) {
       }),
       picker
     ]);
-    root.appendChild(container);
+    const previous = root.querySelector(".ps-portrait");
+    if (previous)
+      previous.replaceWith(container);
+    else
+      root.prepend(container);
   }
   function renderGalleryAndAvatarModalBody(root, personaId) {
     const snapshot = callbacks.getSnapshot();
@@ -3739,11 +3883,7 @@ function createChatIntegration(ctx, callbacks) {
         className: isSelected ? "ps-thumb-card ps-selected" : "ps-thumb-card",
         attrs: { "data-ps-avatar-card": alt.id }
       }, [
-        el("img", {
-          className: "ps-thumb-img",
-          attrs: { src: imageUrlFromId(alt.imageId), alt: alt.label }
-        }),
-        el("span", { text: alt.label }),
+        ...editableThumbnail(alt, personaId, callbacks, { alternate: true }),
         el("div", { className: "ps-row" }, [
           chatId ? el("button", {
             className: "ps-btn ps-btn-sm ps-btn-primary",
@@ -3857,9 +3997,11 @@ function createChatIntegration(ctx, callbacks) {
       const grid = el("div", { className: "ps-grid" });
       for (const item of galleryItems) {
         grid.appendChild(el("div", { className: "ps-thumb-card", attrs: { "data-ps-gallery-item": item.id } }, [
-          ...editableThumbnail(item, personaId, callbacks, () => {
-            selectedGalleryId = item.id;
-            renderLightbox();
+          ...editableThumbnail(item, personaId, callbacks, {
+            preview: () => {
+              selectedGalleryId = item.id;
+              renderLightbox();
+            }
           }),
           item.caption ? el("span", { className: "ps-subtitle", text: item.caption }) : null,
           el("div", { className: "ps-row" }, [
@@ -5090,7 +5232,7 @@ function mountRegexEditor(ctx, card, draft, folders, save, cancel) {
     return "";
   };
   card.append(error, el("div", { className: "ps-row ps-rx-actions" }, [
-    el("button", { text: draft.id ? "Cancel" : "Reset", className: "ps-btn ps-btn-sm", attrs: { type: "button" }, onClick: cancel }),
+    el("button", { text: "Cancel", className: "ps-btn ps-btn-sm", attrs: { type: "button", "data-ps-cancel-regex": "true" }, onClick: cancel }),
     el("button", {
       text: draft.id ? "Save changes" : "Save script",
       className: "ps-btn ps-btn-primary",
@@ -5126,10 +5268,15 @@ function createStudioPanel(ctx, callbacks) {
   let activeBoxModal = null;
   const styleDrafts = new Map;
   const regexDrafts = new Map;
-  const regexEdits = new Map;
-  const finishRegexEdit = (personaId) => {
-    if (!regexEdits.delete(personaId))
-      regexDrafts.delete(personaId);
+  const pendingRegexSaves = new Map;
+  let activeRegexDraft = null;
+  const finishRegexEdit = (personaId, draft) => {
+    const drafts = regexDrafts.get(personaId);
+    const key = draft.id ?? "";
+    if (drafts?.get(key) === draft)
+      drafts.delete(key);
+    if (activeRegexDraft === draft)
+      activeRegexDraft = null;
   };
   let destroyEditor = null;
   const pendingStyleSaves = new Map;
@@ -5145,6 +5292,7 @@ function createStudioPanel(ctx, callbacks) {
     iconSvg: STUDIO_ICON_SVG
   });
   disposers.push(drawerHandle.onActivate(() => {
+    activeRegexDraft = null;
     callbacks.send({
       type: "ps:refresh",
       activeChatId: ctx.getActiveChat()?.chatId ?? null
@@ -5449,11 +5597,7 @@ function createStudioPanel(ctx, callbacks) {
         className: isActive ? "ps-thumb-card ps-selected" : "ps-thumb-card",
         attrs: { "data-ps-studio-avatar": alt.id }
       }, [
-        el("img", {
-          className: "ps-thumb-img",
-          attrs: { src: imageUrlFromId(alt.imageId), alt: alt.label }
-        }),
-        el("strong", { text: alt.label }),
+        ...editableThumbnail(alt, persona.id, callbacks, { alternate: true }),
         el("div", { className: "ps-row" }, [
           chatId ? el("button", {
             className: "ps-btn ps-btn-sm ps-btn-primary",
@@ -5883,29 +6027,48 @@ function createStudioPanel(ctx, callbacks) {
         onClick: () => callbacks.send({ type: "ps:regex:sync_now", activeChatId: chatId })
       })
     ]));
-    const editor = el("div", { className: "ps-card ps-rx-editor" });
-    section.appendChild(editor);
     container.appendChild(section);
-    const draft = regexEdits.get(persona.id) ?? regexDrafts.get(persona.id) ?? regexDraft();
-    if (!draft.id)
-      regexDrafts.set(persona.id, draft);
-    const folders = [...new Set([
-      ...data.regexRules.map((rule) => rule.folder ?? ""),
-      ...snapshot.libraryRegexes.map((rule) => rule.folder),
-      draft.folder
-    ].filter(Boolean))].sort();
-    destroyEditor = mountRegexEditor(ctx, editor, draft, folders, (rule) => callbacks.send({ type: "ps:regex:upsert", personaId: persona.id, activeChatId: chatId, rule }), () => {
-      finishRegexEdit(persona.id);
+    const drafts = regexDrafts.get(persona.id) ?? new Map;
+    const draft = activeRegexDraft;
+    if (draft && drafts.get(draft.id ?? "") === draft) {
+      const editor = el("div", { className: "ps-card ps-rx-editor" });
+      section.appendChild(editor);
+      const folders = [...new Set([
+        ...data.regexRules.map((rule) => rule.folder ?? ""),
+        ...snapshot.libraryRegexes.map((rule) => rule.folder),
+        draft.folder
+      ].filter(Boolean))].sort();
+      destroyEditor = mountRegexEditor(ctx, editor, draft, folders, (rule) => {
+        pendingRegexSaves.set(persona.id, draft);
+        callbacks.send({ type: "ps:regex:upsert", personaId: persona.id, activeChatId: chatId, rule });
+      }, () => {
+        finishRegexEdit(persona.id, draft);
+        render(callbacks.getSnapshot(), null);
+      });
+      return;
+    }
+    const openEditor = (rule) => {
+      const key = rule?.id ?? "";
+      activeRegexDraft = drafts.get(key) ?? regexDraft(rule);
+      drafts.set(key, activeRegexDraft);
+      regexDrafts.set(persona.id, drafts);
       render(callbacks.getSnapshot(), null);
-    });
+      drawerHandle.root.querySelector(".ps-rx-editor")?.scrollIntoView?.({ block: "nearest" });
+    };
+    section.appendChild(el("button", {
+      className: "ps-btn ps-btn-primary",
+      text: drafts.has("") ? "Resume new regex" : "+ New regex",
+      attrs: { type: "button", "data-ps-new-regex": "true" },
+      onClick: () => openEditor()
+    }));
     const importable = snapshot.libraryRegexes.filter((r) => !r.managedByPersonaStudio);
     if (importable.length > 0) {
       const importSel = el("select", { className: "ps-select ps-rx-library", attrs: { "aria-label": "Import from library" } }, importable.map((r) => el("option", {
         text: `${r.name} [${r.scope}/${r.target}]`,
         attrs: { value: r.id }
       })));
-      section.appendChild(el("div", { className: "ps-row" }, [
-        el("span", { className: "ps-subtitle", text: "Import copy from library:" }),
+      section.appendChild(el("details", {}, [
+        el("summary", { className: "ps-subtitle", text: "Import from library" }),
         importSel,
         el("button", {
           className: "ps-btn ps-btn-sm",
@@ -5932,8 +6095,6 @@ function createStudioPanel(ctx, callbacks) {
       return;
     }
     for (const rule of data.regexRules) {
-      if (draft.id === rule.id)
-        continue;
       section.appendChild(el("div", { className: "ps-card", attrs: { "data-ps-regex-rule": rule.id } }, [
         el("div", { className: "ps-header" }, [
           el("strong", { text: `${rule.disabled ? "[OFF] " : ""}${rule.name}` }),
@@ -5942,17 +6103,16 @@ function createStudioPanel(ctx, callbacks) {
               className: "ps-btn ps-btn-sm",
               text: "Edit",
               attrs: { type: "button", "data-ps-edit-regex": rule.id },
-              onClick: () => {
-                regexEdits.set(persona.id, regexDraft(rule));
-                render(callbacks.getSnapshot(), null);
-                drawerHandle.root.querySelector(".ps-rx-editor")?.scrollIntoView?.({ block: "nearest" });
-              }
+              onClick: () => openEditor(rule)
             }),
             el("button", {
               className: rule.disabled ? "ps-btn ps-btn-sm" : "ps-btn ps-btn-sm ps-btn-primary",
               text: rule.disabled ? "Enable" : "Disable",
               attrs: { type: "button" },
               onClick: () => {
+                const edit = drafts.get(rule.id);
+                if (edit)
+                  edit.disabled = !rule.disabled;
                 callbacks.send({
                   type: "ps:regex:toggle",
                   personaId: persona.id,
@@ -5967,6 +6127,7 @@ function createStudioPanel(ctx, callbacks) {
               text: "Delete",
               attrs: { type: "button" },
               onClick: () => {
+                drafts.delete(rule.id);
                 callbacks.send({
                   type: "ps:regex:delete",
                   personaId: persona.id,
@@ -6298,6 +6459,7 @@ function createStudioPanel(ctx, callbacks) {
       attrs: { "data-ps-persona-selector": "true" },
       onChange: (ev) => {
         selectedPersonaId = ev.target.value || null;
+        activeRegexDraft = null;
         render(callbacks.getSnapshot(), lastNotice);
       }
     }, snapshot.personas.map((p) => el("option", {
@@ -6342,6 +6504,7 @@ function createStudioPanel(ctx, callbacks) {
       },
       onClick: () => {
         activeTab = t.id;
+        activeRegexDraft = null;
         render(callbacks.getSnapshot(), lastNotice);
       }
     }, [svgIcon(t.iconSvg)])));
@@ -6375,13 +6538,14 @@ function createStudioPanel(ctx, callbacks) {
   function focusPersonaTab(personaId, tab) {
     selectedPersonaId = personaId;
     activeTab = tab;
+    activeRegexDraft = null;
     drawerHandle.activate();
     render(callbacks.getSnapshot(), lastNotice);
   }
   function destroy() {
     destroyEditor?.();
     regexDrafts.clear();
-    regexEdits.clear();
+    pendingRegexSaves.clear();
     captureStyleDraft = null;
     styleDrafts.clear();
     pendingStyleSaves.clear();
@@ -6396,7 +6560,12 @@ function createStudioPanel(ctx, callbacks) {
   }
   return {
     render,
-    regexSaved: finishRegexEdit,
+    regexSaved: (personaId) => {
+      const draft = pendingRegexSaves.get(personaId);
+      if (draft)
+        finishRegexEdit(personaId, draft);
+      pendingRegexSaves.delete(personaId);
+    },
     focusPersonaTab,
     destroy
   };

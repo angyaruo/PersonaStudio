@@ -1,6 +1,6 @@
 import { normalizeExpressionLabel } from "../shared/expression-matcher";
 import {
-  imageUrlFromId, type FrontendToBackendMessage, type PersonaExpressionItem,
+  imageUrlFromId, type FrontendToBackendMessage, type PersonaAltAvatar, type PersonaExpressionItem,
   type PersonaGalleryItem, type PersonaStudioSnapshot,
 } from "../shared/types";
 import { el, svgIcon } from "./helpers";
@@ -12,15 +12,15 @@ interface ThumbnailActions {
   send: (msg: FrontendToBackendMessage) => void;
 }
 
-/** Shared by both Studio grids and the in-chat gallery and expression pickers. */
+/** Shared by Studio and the in-chat image pickers. */
 export function editableThumbnail(
-  item: PersonaGalleryItem | PersonaExpressionItem,
+  item: PersonaGalleryItem | PersonaExpressionItem | PersonaAltAvatar,
   personaId: string,
   actions: ThumbnailActions,
-  preview?: () => void,
+  { preview, alternate = false }: { preview?: () => void; alternate?: boolean } = {},
 ): HTMLElement[] {
-  const expression = "label" in item;
-  const name = expression ? item.displayName ?? item.label : item.title;
+  const expression = !alternate && "label" in item;
+  const name = "title" in item ? item.title : ("displayName" in item ? item.displayName : null) ?? item.label;
   const hint = "Double-click or press and hold to rename";
   const image = el("img", {
     className: "ps-thumb-img ps-rename-target",
@@ -52,7 +52,7 @@ export function editableThumbnail(
     input.type = "text";
     input.className = "ps-input";
     input.value = name;
-    input.setAttribute("aria-label", expression ? "Expression name" : "Gallery title");
+    input.setAttribute("aria-label", alternate ? "Alternate avatar name" : expression ? "Expression name" : "Gallery title");
     input.setAttribute("data-ps-rename-input", item.id);
     const message = doc.createElement("span");
     message.className = "ps-subtitle";
@@ -80,7 +80,9 @@ export function editableThumbnail(
         message.textContent = "Enter a name.";
         return;
       }
-      if (expression) {
+      if (alternate) {
+        actions.send({ type: "ps:avatar:rename", personaId, avatarId: item.id, label: value });
+      } else if (expression) {
         const label = normalizeExpressionLabel(value);
         const others = actions.getSnapshot()?.store.personas[personaId]?.expressions ?? [];
         if (!label || others.some(e => e.id !== item.id && e.label.toLowerCase() === label)) {

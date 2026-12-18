@@ -207,7 +207,7 @@ export function mountRegexEditor(
     return "";
   };
   card.append(error, el("div", { className: "ps-row ps-rx-actions" }, [
-    el("button", { text: draft.id ? "Cancel" : "Reset", className: "ps-btn ps-btn-sm", attrs: { type: "button" }, onClick: cancel }),
+    el("button", { text: "Cancel", className: "ps-btn ps-btn-sm", attrs: { type: "button", "data-ps-cancel-regex": "true" }, onClick: cancel }),
     el("button", {
       text: draft.id ? "Save changes" : "Save script", className: "ps-btn ps-btn-primary",
       attrs: { type: "button", "data-ps-add-regex": "true" }, onClick: () => { error.textContent = submit(); },

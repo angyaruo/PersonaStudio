@@ -379,6 +379,16 @@ export const PERSONA_STUDIO_CSS = `
   background: rgba(0, 0, 0, 0.25);
 }
 
+[data-part="user"] img[data-ps-avatar] { content: var(--ps-avatar-image) !important; }
+[data-part="user"] img[data-ps-avatar="main"] {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+/* LazyImage places its absolute loading indicator immediately before the image. */
+[data-part="user"] div[style*="position: absolute"]:has(+ img[data-ps-avatar="main"]) {
+  display: none !important;
+}
+
 .ps-badge {
   max-width: 100%;
   box-sizing: border-box;
@@ -695,7 +705,35 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 /* Floating Sprite Portrait */
-.ps-portrait-root { width: 100%; height: 100%; }
+.ps-portrait-root { position: relative; width: 100%; height: 100%; }
+.ps-portrait-corner {
+  position: absolute;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  color: var(--lumiverse-text, #eceef5);
+  opacity: 0.55;
+}
+.ps-portrait-corner::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 2px 0 0 2px;
+  border-radius: 6px 0 0;
+}
+.ps-portrait-corner:hover, .ps-portrait-corner:focus-visible, .ps-portrait-corner:active { opacity: 1; }
+.ps-portrait-corner[data-ps-corner="nw"] { top: 0; left: 0; cursor: nwse-resize; }
+.ps-portrait-corner[data-ps-corner="ne"] { top: 0; right: 0; transform: rotate(90deg); cursor: nesw-resize; }
+.ps-portrait-corner[data-ps-corner="se"] { bottom: 0; right: 0; transform: rotate(180deg); cursor: nwse-resize; }
+.ps-portrait-corner[data-ps-corner="sw"] { bottom: 0; left: 0; transform: rotate(270deg); cursor: nesw-resize; }
 .ps-portrait {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;

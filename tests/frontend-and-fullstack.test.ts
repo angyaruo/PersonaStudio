@@ -13,6 +13,13 @@ const SAMPLE_PNG_BYTES = new Uint8Array([
   137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
 ]);
 
+function paintedAvatar(img: Element) {
+  if (!img.hasAttribute("data-ps-avatar")) return img.getAttribute("src");
+  const css = img.ownerDocument.defaultView!.getComputedStyle(img);
+  expect(css.content).toBe("var(--ps-avatar-image)");
+  return css.getPropertyValue("--ps-avatar-image").match(/^url\("(.+)"\)$/)?.[1];
+}
+
 function makePersona(id: string, name: string, overrides?: Partial<PersonaDTO>): PersonaDTO {
   const now = Math.floor(Date.now() / 1000);
   return {
@@ -79,6 +86,16 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     userBubble.querySelector(".avatar")!.className = "_avatar_9f2a1_18";
     userBubble.querySelector(".avatarBg")!.className = "_avatarBg_4b1c2_9";
     userBubble.querySelector(".avatarBgImg")!.className = "_avatarBgImg_4b1c2_12";
+    const lazy = fe.document.createElement("div");
+    const native = userBubble.querySelector<HTMLImageElement>("._avatar_9f2a1_18 img")!;
+    native.replaceWith(lazy);
+    const spinner = fe.document.createElement("div");
+    spinner.style.position = "absolute";
+    native.style.opacity = "0";
+    lazy.append(spinner, native);
+    let sourceWrites = 0;
+    const changes = new fe.window.MutationObserver(records => { sourceWrites += records.length; });
+    changes.observe(userBubble, { attributes: true, attributeFilter: ["src"], subtree: true });
     const inlineImg = fe.document.createElement("img");
     inlineImg.setAttribute("src", "https://example.com/inline-meme.png");
     userBubble.querySelector(".message-body")!.appendChild(inlineImg);
@@ -102,8 +119,12 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     // while inline message-body image stays 100% untouched!
     const userAvatarImg = userBubble.querySelector('._avatar_9f2a1_18 img')!;
     const userBgImg = userBubble.querySelector('img._avatarBgImg_4b1c2_12')!;
-    expect(userAvatarImg.getAttribute("src")).toMatch(/^\/api\/v1\/images\/img_/);
+    expect(paintedAvatar(userAvatarImg)).toMatch(/^\/api\/v1\/images\/img_/);
+    expect(paintedAvatar(userBgImg)).toBe(paintedAvatar(userAvatarImg));
+    expect(userAvatarImg.getAttribute("src")).toBe("/api/v1/personas/p-aria/avatar");
     expect(userBgImg.getAttribute("src")).toBe(userAvatarImg.getAttribute("src"));
+    expect(fe.window.getComputedStyle(spinner).display).toBe("none");
+    expect(inlineImg.hasAttribute("data-ps-avatar")).toBe(false);
     expect(inlineImg.getAttribute("src")).toBe("https://example.com/inline-meme.png");
 
     // Character message avatar MUST remain completely untouched!
@@ -111,11 +132,13 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     expect(charBubble.querySelector(".avatar img")!.getAttribute("src")).toBe("/api/v1/characters/char-1/avatar");
     expect(charBubble.getAttribute("data-persona-studio-persona")).toBeNull();
 
-    // Clicking "Use in Chat" on Base Avatar restores original avatar src
+    // Clicking "Use in Chat" on Base Avatar hands display back to the native loader.
     const useBaseBtn = fe.document.querySelector('[data-ps-use-base-avatar="true"]') as HTMLElement;
     fe.withGlobals(() => useBaseBtn.click());
     await stack.flush();
-    expect(userAvatarImg.getAttribute("src")).toBe("/api/v1/personas/p-aria/avatar");
+    expect(paintedAvatar(userAvatarImg)).toBe("/api/v1/personas/p-aria/avatar");
+    expect(userAvatarImg.hasAttribute("data-ps-avatar")).toBe(false);
+    expect(fe.window.getComputedStyle(spinner).display).not.toBe("none");
     expect(inlineImg.getAttribute("src")).toBe("https://example.com/inline-meme.png");
 
     // The forced base stays pinned until the modal explicitly clears this chat's override.
@@ -126,19 +149,50 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
       await stack.flush();
     };
     await click(modal, "[data-ps-set-default-avatar]");
-    expect(userAvatarImg.getAttribute("src")).toBe("/api/v1/personas/p-aria/avatar");
+    expect(paintedAvatar(userAvatarImg)).toBe("/api/v1/personas/p-aria/avatar");
     await click(modal, "[data-ps-inherit-avatar]");
-    expect(userAvatarImg.getAttribute("src")).toMatch(/^\/api\/v1\/images\/img_/);
+    expect(paintedAvatar(userAvatarImg)).toMatch(/^\/api\/v1\/images\/img_/);
     expect(modal.querySelector("[data-ps-inherit-avatar]")).toBeNull();
 
     // Even an alternate pinned to the same image as the default is a real override.
     await click(modal, "[data-ps-use-chat-avatar]");
     await click(drawer, "[data-ps-tab=avatars]");
+    const renameAvatar = async (root: HTMLElement, label: string) => {
+      const input = root.querySelector<HTMLInputElement>("[data-ps-rename-input]")!;
+      input.value = label;
+      fe.withGlobals(() => input.dispatchEvent(new fe.window.KeyboardEvent("keydown", { key: "Enter" })));
+      await stack.flush();
+    };
+    const active = paintedAvatar(userAvatarImg);
+    fe.withGlobals(() => drawer.querySelector("[data-ps-studio-avatar] .ps-rename-target")!
+      .dispatchEvent(new fe.window.MouseEvent("dblclick", { bubbles: true })));
+    await renameAvatar(drawer, "Evening Gown");
+    expect(modal.querySelector("[data-ps-avatar-card] .ps-image-name")!.textContent).toBe("Evening Gown");
+    await click(modal, "[data-ps-avatar-card] [data-ps-rename]");
+    await renameAvatar(modal, "Summer Ball");
+    expect(drawer.querySelector("[data-ps-studio-avatar] .ps-image-name")!.textContent).toBe("Summer Ball");
+    const touch = new fe.window.MouseEvent("pointerdown", { bubbles: true });
+    Object.defineProperty(touch, "pointerType", { value: "touch" });
+    fe.withGlobals(() => modal.querySelector("[data-ps-avatar-card] .ps-image-name")!.dispatchEvent(touch));
+    await new Promise(resolve => setTimeout(resolve, 550));
+    await renameAvatar(modal, "Winter Ball");
+    expect(drawer.querySelector("[data-ps-studio-avatar] .ps-image-name")!.textContent).toBe("Winter Ball");
+    expect(paintedAvatar(userAvatarImg)).toBe(active);
+    await click(drawer, "[data-ps-tab=style]");
+    await click(drawer, "[data-ps-style-mode=box_studio]");
+    await click(drawer, "[data-ps-style-enabled=on]");
+    await click(drawer, "[data-ps-save-style]");
+    fe.replayDecorators();
+    expect(paintedAvatar(userAvatarImg)).toBe(active);
+    expect(fe.window.getComputedStyle(spinner).display).toBe("none");
+    await click(drawer, "[data-ps-tab=avatars]");
     await click(drawer, "[data-ps-inherit-avatar]");
     expect(drawer.querySelector("[data-ps-inherit-avatar]")).toBeNull();
     expect(modal.querySelector("[data-ps-inherit-avatar]")).toBeNull();
     await click(modal, "[data-ps-set-default-avatar]");
-    expect(userAvatarImg.getAttribute("src")).toBe("/api/v1/personas/p-aria/avatar");
+    expect(paintedAvatar(userAvatarImg)).toBe("/api/v1/personas/p-aria/avatar");
+    expect(sourceWrites + changes.takeRecords().length).toBe(0);
+    changes.disconnect();
 
     const reports = await stack.shutdown();
     for (const report of reports.values()) {
@@ -188,6 +242,34 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     // Drag portrait -> persists coordinates to backend!
     fe.triggerFloatWidgetDragEnd(portraitEntry.handle.widgetId, { x: 180, y: 260 });
     await stack.flush();
+    const widget = portraitEntry.handle;
+    const dragCorner = async (corner: string, dx: number, dy: number, cancel = false) => {
+      const grip = widget.root.querySelector<HTMLElement>(`[data-ps-corner=${corner}]`)!;
+      const fire = (type: string, x: number, y: number) => fe.withGlobals(() =>
+        grip.dispatchEvent(new fe.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y })));
+      expect(fire("pointerdown", 0, 0)).toBe(false);
+      fire("pointermove", dx, dy);
+      fire(cancel ? "pointercancel" : "pointerup", dx, dy);
+      await stack.flush();
+    };
+    await dragCorner("se", 40, 30);
+    expect(widget.getPosition()).toEqual({ x: 180, y: 260 });
+    expect(widget.root.style.width).toBe("240px");
+    expect(widget.root.style.height).toBe("354px");
+    await dragCorner("nw", -20, -10);
+    expect(widget.getPosition()).toEqual({ x: 160, y: 250 });
+    await dragCorner("ne", 10, 20);
+    expect(widget.getPosition()).toEqual({ x: 160, y: 270 });
+    await dragCorner("sw", 10, -30);
+    expect(widget.getPosition()).toEqual({ x: 170, y: 270 });
+    await dragCorner("nw", 900, 900, true);
+    expect(widget.getPosition()).toEqual({ x: 170, y: 270 });
+    expect(widget.root.style.width).toBe("260px");
+    expect(widget.root.style.height).toBe("314px");
+    const corner = widget.root.querySelector("[data-ps-corner=se]")!;
+    fe.withGlobals(() => corner.dispatchEvent(new fe.window.KeyboardEvent("keydown", { key: "ArrowRight" })));
+    await stack.flush();
+    expect(widget.root.style.width).toBe("268px");
 
     // Click composer pill button in chat_input_tools_left -> queue "blush" for next user message
     const composerBtn = fe.document.querySelector('[data-ps-composer-btn="true"]') as HTMLElement;
@@ -237,7 +319,7 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     });
     expect(newBubble.getAttribute("data-persona-studio-persona")).toBe("p-aria");
     expect(newBubble.querySelector('[data-ps-msg-expression="blush"]')).not.toBeNull();
-    expect(newBubble.querySelector(".avatar img")!.getAttribute("src")).toMatch(/^\/api\/v1\/images\/img_/);
+    expect(paintedAvatar(newBubble.querySelector(".avatar img")!)).toMatch(/^\/api\/v1\/images\/img_/);
     expect(portraitEntry.handle.root.querySelector('[data-ps-portrait-label="blush"]')).not.toBeNull();
 
     const drawer = fe.drawerTabs.get("persona_studio")!.root;
@@ -247,7 +329,7 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     };
     const previous = fe.addChatMessage({ id: "older", content: "Hello", isUser: true, personaId: "p-aria" });
     const other = fe.addChatMessage({ id: "other", content: "Hi", isUser: true, personaId: "p-lyra" });
-    const avatar = (bubble: Element) => bubble.querySelector(".avatar img")!.getAttribute("src");
+    const avatar = (bubble: Element) => paintedAvatar(bubble.querySelector(".avatar img")!);
     const blush = avatar(newBubble);
     const happy = drawer.querySelector("[data-ps-studio-expr=happy] img")!.getAttribute("src");
     await click("[data-ps-expr-avatar=live]");
@@ -255,17 +337,31 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     await click("[data-ps-live-expr=happy]");
     expect(avatar(previous)).toBe(happy);
     expect(avatar(newBubble)).toBe(happy);
-    expect(previous.querySelector(".avatarBgImg")!.getAttribute("src")).toBe(happy);
+    expect(paintedAvatar(previous.querySelector(".avatarBgImg")!)).toBe(happy);
     expect(avatar(other)).toBe("/api/v1/personas/p-lyra/avatar");
-    previous.querySelector(".avatar img")!.setAttribute("src", "/api/v1/personas/p-aria/avatar");
+    const replacement = fe.document.createElement("img");
+    replacement.src = "/api/v1/personas/p-aria/avatar?v=2";
+    previous.querySelector(".avatar img")!.replaceWith(replacement);
     fe.replayDecorators();
+    const changes = new fe.window.MutationObserver(() => {});
+    changes.observe(replacement, { attributes: true });
+    for (let i = 0; i < 10; i++) fe.replayDecorators();
+    expect(changes.takeRecords()).toHaveLength(0);
+    changes.disconnect();
+    expect(replacement.getAttribute("src")).toBe("/api/v1/personas/p-aria/avatar?v=2");
     expect(avatar(previous)).toBe(happy);
     await click("[data-ps-expr-avatar=off]");
     expect(avatar(newBubble)).toBe("/api/v1/personas/p-aria/avatar");
     expect(fe.floatWidgets.size).toBe(1);
     await click("[data-ps-expr-avatar=stamp]");
     expect(avatar(newBubble)).toBe(blush);
-    expect(avatar(previous)).toBe("/api/v1/personas/p-aria/avatar");
+    expect(avatar(previous)).toBe("/api/v1/personas/p-aria/avatar?v=2");
+    await click("[data-ps-studio-toggle-portrait=off]");
+    expect(fe.floatWidgets.size).toBe(0);
+    await click("[data-ps-studio-toggle-portrait=on]");
+    expect([...fe.floatWidgets.values()][0].options).toMatchObject({
+      width: 268, height: 314, initialPosition: { x: 170, y: 270 },
+    });
 
     // Revoking ui_panels live cleanly destroys portrait without crashing!
     stack.revokePermission("ui_panels");
@@ -699,6 +795,8 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     };
     const toggle = (key: string) => fe.withGlobals(() => input(key).click());
     click("[data-ps-tab=regexes]");
+    expect(root.querySelector(".ps-rx-editor")).toBeNull();
+    click("[data-ps-new-regex]");
     expect(input("name").value).toBe("New Script");
     expect(root.querySelector("[data-ps-rx=folder] select")).not.toBeNull();
     expect(input("ai_output").checked).toBe(true);
@@ -726,6 +824,8 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     type("max", "8");
     click("[data-ps-tab=gallery]");
     click("[data-ps-tab=regexes]");
+    expect(root.querySelector(".ps-rx-editor")).toBeNull();
+    click("[data-ps-new-regex]");
     expect(input("replace").value).toBe("Say <b>$1</b>!");
     click("[data-ps-add-regex]");
     await stack.flush();
@@ -735,8 +835,12 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
       scope: "chat", scope_id: "chat-1", placement: ["ai_output", "memory"], target: ["response", "display"],
       min_depth: 1, max_depth: 8, run_on_edit: true, folder: "Persona: Aria",
     });
+    expect(root.querySelector(".ps-rx-editor")).toBeNull();
+    expect(root.querySelector("[data-ps-regex-rule]")!.textContent).toContain("Highlight");
+    click("[data-ps-new-regex]");
     expect(input("name").value).toBe("New Script");
     type("name", "Unfinished script");
+    click("[data-ps-tab=regexes]");
     click("[data-ps-edit-regex]");
     expect(input("replace").value).toBe("Say <b>$1</b>!");
     expect(input("memory").checked).toBe(true);
@@ -745,7 +849,10 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     await stack.flush();
     expect(stack.backend.listRegexScriptsSnapshot()).toHaveLength(1);
     expect(stack.backend.listRegexScriptsSnapshot()[0]).toMatchObject({ id: original.id, name: "Edited" });
+    click("[data-ps-new-regex]");
     expect(input("name").value).toBe("Unfinished script");
+    click("[data-ps-cancel-regex]");
+    expect(root.querySelector(".ps-rx-editor")).toBeNull();
     click("[data-ps-edit-regex]");
     toggle("enabled");
     click("[data-ps-add-regex]");

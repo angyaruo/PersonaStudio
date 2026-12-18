@@ -83,7 +83,8 @@ function createDefaultExpressionConfig() {
     sidecarModel: null,
     fallbackLabel: null,
     portraitVisible: true,
-    portraitPosition: { x: 24, y: 120 }
+    portraitPosition: { x: 24, y: 120 },
+    portraitSize: { width: 200, height: 324 }
   };
 }
 function createDefaultBoxBuilderConfig() {
@@ -185,6 +186,10 @@ function normalizeUserStore(raw) {
           portraitPosition: {
             x: Number(e.expressionConfig?.portraitPosition?.x ?? empty.expressionConfig.portraitPosition.x),
             y: Number(e.expressionConfig?.portraitPosition?.y ?? empty.expressionConfig.portraitPosition.y)
+          },
+          portraitSize: {
+            width: Number(e.expressionConfig?.portraitSize?.width) || empty.expressionConfig.portraitSize.width,
+            height: Number(e.expressionConfig?.portraitSize?.height) || empty.expressionConfig.portraitSize.height
           }
         },
         addonFolders: Array.isArray(e.addonFolders) ? e.addonFolders : [],
