@@ -3,6 +3,11 @@ import type {
   SharedRpcRequestContextDTO,
   SpindleAPI,
 } from "lumiverse-spindle-types";
+import {
+  BOX_STUDIO_PRESETS,
+  getBoxPresetById,
+  sanitizeBoxBuilderConfig,
+} from "../shared/box-studio";
 import { sanitizeUserCss } from "../shared/css-scoper";
 import { normalizeExpressionLabel } from "../shared/expression-matcher";
 import {
@@ -182,7 +187,7 @@ function buildManifest(extensionVersion: string): PhonelineSurfaceManifest {
         label: "Persona User-Message Styles & Signatures",
         scope: "global",
         description:
-          'Per-persona custom CSS overrides (scoped strictly to user messages) and optional HTML signatures. Item ID is "<personaId>". Fields: enabled (bool), forceImportant (bool), css (string), signatureHtml (string), signaturePosition ("message_footer" | "message_body_after" | "message_body_before"). Read persona_studio.docs before editing.',
+          'Per-persona Box Studio visual boxes or custom CSS overrides (scoped strictly to user messages) and HTML signatures. Item ID is "<personaId>". Fields: enabled (bool), forceImportant (bool), styleMode ("box_studio" | "custom_css"), boxPreset (preset ID), boxBuilder (object), css (string), signatureHtml (string), signaturePosition ("message_footer" | "message_body_after" | "message_body_before"). Read persona_studio.docs before editing.',
       },
       {
         id: "persona_studio.regexes",
@@ -528,14 +533,17 @@ function buildDocsTopics(
       id: "styles",
       title: "persona_studio.styles Schema & CSS Scoping",
       content: [
-        "# Scoped User-Message CSS & HTML Signatures",
+        "# Scoped User-Message CSS, Box Studio & HTML Signatures",
         "",
         'Item ID: "<personaId>"',
         "Fields:",
         "- personaId (string, read-only)",
         "- enabled (boolean, writable): activate style override",
         "- forceImportant (boolean, writable): append !important to beat Lumithemes",
-        '- css (string, writable): sanitized via sanitizeUserCss() and scoped strictly to user messages (.mes[is_user="true"])',
+        '- styleMode (string, writable): "box_studio" or "custom_css"',
+        `- boxPreset (string, writable): apply a pre-built Box Studio body and switch styleMode to "box_studio". Presets: ${BOX_STUDIO_PRESETS.map((p) => p.id).join(", ")}`,
+        "- boxBuilder (object, writable): Box Studio settings (bodyBgMode, bodyBgColor, bodyBgColor2, bodyBgAngle, bodyBgOpacity, hideAvatarBg, textColor, dialogueColor, dialogueStyle, italicColor, nameColor, cornerUniform, cornerRadius, cornerTL/TR/BR/BL, paddingSize, frameStyle, frameColor, frameAccentColor, borderWidth, shadowIntensity, decoIcon, decoPlacement, decoColor, decoSize, decoOpacity, avatarPosition, avatarShape, avatarRing)",
+        '- css (string, writable): raw CSS used in "custom_css" mode, sanitized via sanitizeUserCss() and scoped strictly to user messages',
         "- signatureHtml (string, writable): HTML signature shown on user messages",
         '- signaturePosition (string, writable): "message_footer", "message_body_after", or "message_body_before"',
         "",
@@ -622,6 +630,8 @@ async function handleListItems(
           brief: {
             enabled: style?.enabled ?? false,
             forceImportant: style?.forceImportant ?? true,
+            styleMode: style?.styleMode ?? "custom_css",
+            boxPreset: style?.boxBuilder.presetId ?? "minimal_clean",
             cssChars: style?.css.length ?? 0,
             hasSignature: Boolean(style?.signatureHtml.trim()),
             signaturePosition: style?.signaturePosition ?? "message_footer",
@@ -801,6 +811,9 @@ async function readFullItem(
           personaId: itemId,
           enabled: data.messageStyle.enabled,
           forceImportant: data.messageStyle.forceImportant,
+          styleMode: data.messageStyle.styleMode,
+          boxPreset: data.messageStyle.boxBuilder.presetId,
+          boxBuilder: { ...data.messageStyle.boxBuilder },
           css: data.messageStyle.css,
           signatureHtml: data.messageStyle.signatureHtml,
           signaturePosition: data.messageStyle.signaturePosition,
@@ -1168,6 +1181,45 @@ async function handleWriteField(
             return;
           }
           data.messageStyle.signaturePosition = norm;
+          break;
+        }
+        case "styleMode": {
+          if (typeof value !== "string") {
+            writeErr = 'styleMode must be "custom_css" or "box_studio".';
+            return;
+          }
+          const norm = value.trim().toLowerCase();
+          if (norm !== "custom_css" && norm !== "box_studio") {
+            writeErr = `Invalid styleMode "${value}". Allowed: custom_css, box_studio.`;
+            return;
+          }
+          data.messageStyle.styleMode = norm;
+          break;
+        }
+        case "boxPreset": {
+          if (typeof value !== "string" || !value.trim()) {
+            writeErr = "boxPreset must be a non-empty preset ID string.";
+            return;
+          }
+          const preset = getBoxPresetById(value.trim());
+          if (!preset) {
+            writeErr = `Unknown boxPreset "${value}". Allowed: ${BOX_STUDIO_PRESETS.map((p) => p.id).join(", ")}.`;
+            return;
+          }
+          data.messageStyle.boxBuilder = preset;
+          data.messageStyle.styleMode = "box_studio";
+          break;
+        }
+        case "boxBuilder": {
+          const parsed = parseJsonObjectInput(value);
+          if (!parsed.ok) {
+            writeErr = parsed.error;
+            return;
+          }
+          data.messageStyle.boxBuilder = sanitizeBoxBuilderConfig(
+            { ...data.messageStyle.boxBuilder, ...parsed.value },
+            data.messageStyle.boxBuilder,
+          );
           break;
         }
         default:

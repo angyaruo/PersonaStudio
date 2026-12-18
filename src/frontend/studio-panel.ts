@@ -5,6 +5,12 @@ import type {
   SpindleFrontendContext,
 } from "lumiverse-spindle-types";
 import {
+  BOX_STUDIO_PRESETS,
+  compileBoxBuilderCss,
+  renderBoxDecoIconSvg,
+  resolveEffectivePersonaRawCss,
+} from "../shared/box-studio";
+import {
   renderSignatureHtml,
   scopeCssToPersonaUserMessages,
 } from "../shared/css-scoper";
@@ -16,9 +22,11 @@ import {
   type FrontendToBackendMessage,
   type PersonaStudioData,
   type PersonaStudioSnapshot,
+  type PersonaStyleMode,
   type PersonaSummary,
   type SignaturePosition,
 } from "../shared/types";
+import { openBoxStudioModal, type BoxStudioModalController } from "./box-studio-modal";
 import type { StudioTabId } from "./chat-integration";
 import {
   el,
@@ -29,6 +37,7 @@ import {
 } from "./helpers";
 import {
   AVATAR_SWAP_ICON_SVG,
+  BOX_STUDIO_ICON_SVG,
   CHEVRON_RIGHT_ICON_SVG,
   EXPRESSION_ICON_SVG,
   FOLDER_ICON_SVG,
@@ -74,6 +83,8 @@ export function createStudioPanel(
   let folderSearch = "";
   let galleryFavoritesOnly = false;
   let previewSignatureInjected: Element | null = null;
+  let removeTabPreviewStyle: (() => void) | null = null;
+  let activeBoxModal: BoxStudioModalController | null = null;
   const disposers: Array<() => void> = [];
 
   const drawerHandle: SpindleDrawerTabHandle = ctx.ui.registerDrawerTab({
@@ -235,6 +246,10 @@ export function createStudioPanel(
   }
 
   function clearPreviewSignature(): void {
+    if (removeTabPreviewStyle) {
+      removeTabPreviewStyle();
+      removeTabPreviewStyle = null;
+    }
     if (previewSignatureInjected) {
       ctx.dom.uninject(previewSignatureInjected);
       previewSignatureInjected = null;
@@ -1212,6 +1227,7 @@ export function createStudioPanel(
   ): HTMLElement {
     clearPreviewSignature();
     const cfg = data.messageStyle;
+    const currentMode: PersonaStyleMode = cfg.styleMode === "box_studio" ? "box_studio" : "custom_css";
     const section = el("div", { className: "ps-col", attrs: { "data-ps-tab-content": "style" } });
 
     // Global emergency kill-switch
@@ -1283,13 +1299,178 @@ export function createStudioPanel(
     }) as HTMLTextAreaElement;
     sigTextarea.value = cfg.signatureHtml;
 
-    const editorCard = el("div", { className: "ps-card" }, [
+    const launchBoxStudio = () => {
+      activeBoxModal?.close();
+      activeBoxModal = openBoxStudioModal(ctx, {
+        persona,
+        styleConfig: {
+          ...cfg,
+          forceImportant: importantCheckbox.checked,
+          signatureHtml: sigTextarea.value,
+          signaturePosition: posSelect.value as SignaturePosition,
+        },
+        activeExpressionLabel: data.expressions[0]?.label ?? null,
+        onSave: (boxBuilder) => {
+          callbacks.send({
+            type: "ps:style:update",
+            personaId: persona.id,
+            patch: {
+              enabled: true,
+              forceImportant: importantCheckbox.checked,
+              styleMode: "box_studio",
+              boxBuilder,
+              signatureHtml: sigTextarea.value,
+              signaturePosition: posSelect.value as SignaturePosition,
+            },
+          });
+        },
+        onConvertToCss: (boxBuilder, compiledCss) => {
+          callbacks.send({
+            type: "ps:style:update",
+            personaId: persona.id,
+            patch: {
+              enabled: true,
+              forceImportant: importantCheckbox.checked,
+              styleMode: "custom_css",
+              css: compiledCss,
+              boxBuilder,
+              signatureHtml: sigTextarea.value,
+              signaturePosition: posSelect.value as SignaturePosition,
+            },
+          });
+        },
+        onClosed: () => {
+          activeBoxModal = null;
+        },
+      });
+    };
+
+    const modeSwitch = el("div", { className: "ps-mode-switch" }, [
+      el(
+        "button",
+        {
+          className: currentMode === "box_studio" ? "ps-mode-btn ps-active" : "ps-mode-btn",
+          attrs: { type: "button", "data-ps-style-mode": "box_studio" },
+          onClick: () => {
+            if (currentMode === "box_studio") return;
+            callbacks.send({
+              type: "ps:style:update",
+              personaId: persona.id,
+              patch: { styleMode: "box_studio" },
+            });
+          },
+        },
+        [svgIcon(BOX_STUDIO_ICON_SVG), "Build Your Own Box"],
+      ),
+      el(
+        "button",
+        {
+          className: currentMode === "custom_css" ? "ps-mode-btn ps-active" : "ps-mode-btn",
+          attrs: { type: "button", "data-ps-style-mode": "custom_css" },
+          onClick: () => {
+            if (currentMode === "custom_css") return;
+            callbacks.send({
+              type: "ps:style:update",
+              personaId: persona.id,
+              patch: { styleMode: "custom_css" },
+            });
+          },
+        },
+        [svgIcon(STYLE_ICON_SVG), "Custom CSS Override"],
+      ),
+    ]);
+
+    const boxMeta = cfg.boxBuilder;
+    const presetInfo = BOX_STUDIO_PRESETS.find((p) => p.id === boxMeta.presetId);
+    const boxSummaryCard = el("div", { className: "ps-box-summary" }, [
+      el("div", { className: "ps-header" }, [
+        el("span", { className: "ps-row" }, [
+          el("span", { className: "ps-swatch-pair" }, [
+            el("span", {
+              className: "ps-swatch-dot",
+              attrs: { style: `background:${boxMeta.bodyBgColor}` },
+            }),
+            el("span", {
+              className: "ps-swatch-dot",
+              attrs: { style: `background:${boxMeta.dialogueColor}` },
+            }),
+            el("span", {
+              className: "ps-swatch-dot",
+              attrs: { style: `background:${boxMeta.frameColor}` },
+            }),
+          ]),
+          el("strong", { text: presetInfo ? `Box: ${presetInfo.name}` : "Custom Box Build" }),
+        ]),
+        boxMeta.decoIcon !== "none"
+          ? el("span", { className: "ps-badge" }, [
+              svgIcon(renderBoxDecoIconSvg(boxMeta.decoIcon, boxMeta.decoColor, 13)),
+              boxMeta.decoIcon,
+            ])
+          : null,
+      ]),
+      el("span", {
+        className: "ps-subtitle",
+        text: `Frame: ${boxMeta.frameStyle.replace(/_/g, " ")} · Avatar: ${boxMeta.avatarPosition.replace(/_/g, " ")} · Corners: ${boxMeta.cornerUniform ? `${boxMeta.cornerRadius}px` : "custom ratio"}`,
+      }),
+      el("div", { className: "ps-row" }, [
+        el(
+          "button",
+          {
+            className: "ps-btn ps-btn-primary",
+            attrs: { type: "button", "data-ps-open-box-studio": "true" },
+            onClick: launchBoxStudio,
+          },
+          [svgIcon(BOX_STUDIO_ICON_SVG), "Open Box Studio"],
+        ),
+        el("button", {
+          className: "ps-btn ps-btn-sm",
+          text: "Copy to Custom CSS",
+          attrs: { type: "button", "data-ps-style-edit-compiled": "true" },
+          onClick: () => {
+            callbacks.send({
+              type: "ps:style:update",
+              personaId: persona.id,
+              patch: {
+                enabled: enabledCheckbox.checked,
+                forceImportant: importantCheckbox.checked,
+                styleMode: "custom_css",
+                css: compileBoxBuilderCss(cfg.boxBuilder),
+              },
+            });
+          },
+        }),
+      ]),
+    ]);
+
+    const editorChildren: Array<HTMLElement | string | null> = [
       el("div", { className: "ps-row" }, [
         el("label", { className: "ps-row" }, [enabledCheckbox, "Enable Custom User-Message Style"]),
         el("label", { className: "ps-row" }, [importantCheckbox, "Override Lumithemes (!important)"]),
       ]),
-      el("label", { text: "Custom CSS (automatically scoped ONLY to this persona's user messages):" }),
-      cssTextarea,
+      modeSwitch,
+    ];
+
+    if (currentMode === "box_studio") {
+      editorChildren.push(boxSummaryCard);
+    } else {
+      editorChildren.push(
+        el("div", { className: "ps-header" }, [
+          el("label", { text: "Custom CSS (automatically scoped ONLY to this persona's user messages):" }),
+          el(
+            "button",
+            {
+              className: "ps-btn ps-btn-sm",
+              attrs: { type: "button", "data-ps-open-box-studio": "true" },
+              onClick: launchBoxStudio,
+            },
+            [svgIcon(BOX_STUDIO_ICON_SVG), "Open Box Studio"],
+          ),
+        ]),
+        cssTextarea,
+      );
+    }
+
+    editorChildren.push(
       el("div", { className: "ps-row" }, [
         el("label", { text: "Forum Signature Position:" }),
         posSelect,
@@ -1310,7 +1491,8 @@ export function createStudioPanel(
               patch: {
                 enabled: enabledCheckbox.checked,
                 forceImportant: importantCheckbox.checked,
-                css: cssTextarea.value,
+                styleMode: currentMode,
+                ...(currentMode === "custom_css" ? { css: cssTextarea.value } : {}),
                 signatureHtml: sigTextarea.value,
                 signaturePosition: posSelect.value as SignaturePosition,
               },
@@ -1318,15 +1500,22 @@ export function createStudioPanel(
           },
         }),
       ]),
-    ]);
-    section.appendChild(editorCard);
+    );
 
-    // Live preview card
-    const scopedPreview = scopeCssToPersonaUserMessages(cfg.css, persona.id, {
+    section.appendChild(el("div", { className: "ps-card" }, editorChildren));
+
+    // Live preview card (renders both Custom CSS and Box Studio modes)
+    const effectiveRawCss = resolveEffectivePersonaRawCss(cfg);
+    const scopedPreview = scopeCssToPersonaUserMessages(effectiveRawCss, persona.id, {
       forceImportant: cfg.forceImportant,
+      messageId: "ps-preview",
     });
+    if (scopedPreview.css && !snapshot.store.globalStyleKillSwitch) {
+      removeTabPreviewStyle = ctx.dom.addStyle(scopedPreview.css);
+    }
+
     const previewSigContainer = el("div", { className: "ps-col" });
-    if (cfg.signatureHtml.trim()) {
+    if (cfg.signatureHtml.trim() && !snapshot.store.globalStyleKillSwitch) {
       const renderedSig = renderSignatureHtml(cfg.signatureHtml, {
         personaName: persona.name,
         personaTitle: persona.title,
@@ -1341,9 +1530,51 @@ export function createStudioPanel(
       }
     }
 
+    const previewAvatar = el("div", { className: "ps-preview-avatar" }, [
+      persona.imageId
+        ? el("img", { attrs: { src: imageUrlFromId(persona.imageId), alt: persona.name } })
+        : el("span", { text: (persona.name[0] || "P").toUpperCase() }),
+    ]);
+
+    const previewBody = el("div", { className: "message-body" }, [
+      el("div", {}, [
+        el("em", {
+          className: "ps-preview-italic",
+          text: `*${persona.name} adjusts the collar and steps forward.*`,
+        }),
+      ]),
+      el("div", {}, [
+        el("q", {
+          className: "ps-preview-dialogue",
+          text: '"Ready when you are — let the scene begin!"',
+        }),
+      ]),
+    ]);
+
+    const previewInnerKids: HTMLElement[] = [
+      el("div", { className: "ps-preview-header" }, [
+        el("div", { className: "ps-preview-header-left" }, [
+          el("div", { className: "ps-preview-meta" }, [
+            el("span", { className: "ps-preview-name", text: persona.name }),
+            el("span", { className: "ps-preview-time", text: "#1 · User Message Preview" }),
+          ]),
+        ]),
+      ]),
+    ];
+    if (cfg.signaturePosition === "message_body_before") {
+      previewInnerKids.push(previewSigContainer, previewBody);
+    } else {
+      previewInnerKids.push(previewBody, previewSigContainer);
+    }
+
     section.appendChild(
       el("div", { className: "ps-card" }, [
-        el("strong", { text: "Live Preview (User Message Only)" }),
+        el("strong", {
+          text:
+            currentMode === "box_studio"
+              ? "Live Preview — Box Studio (User Message Only)"
+              : "Live Preview (User Message Only)",
+        }),
         el(
           "div",
           {
@@ -1354,13 +1585,7 @@ export function createStudioPanel(
               "data-persona-studio-persona": persona.id,
             },
           },
-          [
-            el("div", {
-              className: "message-body",
-              text: `Sample message sent as ${persona.name}.`,
-            }),
-            previewSigContainer,
-          ],
+          [previewAvatar, el("div", { className: "ps-preview-inner" }, previewInnerKids)],
         ),
         scopedPreview.warnings.length > 0
           ? el("div", {
@@ -1507,6 +1732,8 @@ export function createStudioPanel(
   }
 
   function destroy(): void {
+    activeBoxModal?.close();
+    activeBoxModal = null;
     clearPreviewSignature();
     for (const dispose of disposers.splice(0)) {
       dispose();

@@ -5,6 +5,7 @@ export interface CssSanitizeResult {
 
 export interface ScopeCssOptions {
   forceImportant?: boolean;
+  messageId?: string;
 }
 
 const MAX_CUSTOM_CSS_LENGTH = 32_768;
@@ -361,8 +362,14 @@ function transformRuleList(
  * Builds the exact CSS attribute selector prefix targeting ONLY user messages sent by
  * the given persona.
  */
-export function buildPersonaUserMessageScopeSelector(personaId: string): string {
+export function buildPersonaUserMessageScopeSelector(
+  personaId: string,
+  messageId?: string,
+): string {
   const safeId = escapeCssAttrValue(personaId);
+  if (messageId) {
+    return `[data-message-id="${escapeCssAttrValue(messageId)}"][data-part="user"][data-persona-studio-persona="${safeId}"]`;
+  }
   return `[data-message-id][data-part="user"][data-persona-studio-persona="${safeId}"]`;
 }
 
@@ -379,7 +386,7 @@ export function scopeCssToPersonaUserMessages(
   if (!sanitized.css) {
     return { css: "", warnings: sanitized.warnings };
   }
-  const scopePrefix = buildPersonaUserMessageScopeSelector(personaId);
+  const scopePrefix = buildPersonaUserMessageScopeSelector(personaId, options?.messageId);
   const withoutComments = stripCssComments(sanitized.css);
   const scoped = transformRuleList(
     withoutComments,

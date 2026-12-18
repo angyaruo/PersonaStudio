@@ -388,6 +388,45 @@ describe("LumiAgent (Mousey) Phone Line integration (persona_studio.phoneline)",
     expect(snap.store.personas["p-aria"].messageStyle.css).toContain("#a78bfa");
     expect(snap.store.personas["p-aria"].messageStyle.signaturePosition).toBe("message_body_before");
 
+    // Box Studio via Phone Line: apply preset & tweak fields
+    const presetRes = await harness.simulateUpdateExternal(
+      "user-alice",
+      "persona_studio.styles",
+      "p-aria",
+      "boxPreset",
+      "gothic_velvet",
+    );
+    expect(presetRes.writeRes.ok).toBe(true);
+
+    const badPreset = await harness.simulateUpdateExternal(
+      "user-alice",
+      "persona_studio.styles",
+      "p-aria",
+      "boxPreset",
+      "nonexistent_preset",
+    );
+    expect(badPreset.writeRes.ok).toBe(false);
+
+    const boxPatchRes = await harness.simulateUpdateExternal(
+      "user-alice",
+      "persona_studio.styles",
+      "p-aria",
+      "boxBuilder",
+      JSON.stringify({
+        dialogueColor: "#ff4d6d",
+        decoIcon: "cherries",
+        avatarPosition: "left",
+      }),
+    );
+    expect(boxPatchRes.writeRes.ok).toBe(true);
+
+    const boxSnap = getLatestSnapshot(bench.sentToFrontend, "user-alice");
+    expect(boxSnap.store.personas["p-aria"].messageStyle.styleMode).toBe("box_studio");
+    expect(boxSnap.store.personas["p-aria"].messageStyle.boxBuilder.presetId).toBe("gothic_velvet");
+    expect(boxSnap.store.personas["p-aria"].messageStyle.boxBuilder.dialogueColor).toBe("#ff4d6d");
+    expect(boxSnap.store.personas["p-aria"].messageStyle.boxBuilder.decoIcon).toBe("cherries");
+    expect(boxSnap.store.personas["p-aria"].messageStyle.boxBuilder.avatarPosition).toBe("left");
+
     // grep_items skips null virtual fields, matches cleanly, and throws on bad regex
     const grepRes = await harness.callPhoneline<{
       hits: Array<{ itemId: string; fieldPath: string; line: number; match: string }>;

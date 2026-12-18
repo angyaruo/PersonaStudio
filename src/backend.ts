@@ -43,6 +43,7 @@ import {
   type PersonaSummary,
 } from "./shared/types";
 
+import { sanitizeBoxBuilderConfig } from "./shared/box-studio";
 import { syncLumiAgentPhonelineRegistration } from "./backend/lumiagent-phoneline";
 
 declare const spindle: SpindleAPI;
@@ -1476,10 +1477,23 @@ async function handleFrontendMessage(
                   return res.css;
                 })()
               : data.messageStyle.css;
+          const nextStyleMode =
+            msg.patch.styleMode === "box_studio" || msg.patch.styleMode === "custom_css"
+              ? msg.patch.styleMode
+              : data.messageStyle.styleMode;
+          const nextBoxBuilder =
+            msg.patch.boxBuilder && typeof msg.patch.boxBuilder === "object"
+              ? sanitizeBoxBuilderConfig(
+                  { ...data.messageStyle.boxBuilder, ...msg.patch.boxBuilder },
+                  data.messageStyle.boxBuilder,
+                )
+              : data.messageStyle.boxBuilder;
           data.messageStyle = {
             ...data.messageStyle,
             ...msg.patch,
+            styleMode: nextStyleMode,
             css: nextCss,
+            boxBuilder: nextBoxBuilder,
           };
         });
         await pushSnapshotToUser(userId, {

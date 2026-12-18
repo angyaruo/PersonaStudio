@@ -21,13 +21,51 @@ function createDefaultExpressionConfig() {
     portraitPosition: { x: 24, y: 120 }
   };
 }
+function createDefaultBoxBuilderConfig() {
+  return {
+    presetId: "minimal_clean",
+    bodyBgMode: "gradient",
+    bodyBgColor: "#1b192b",
+    bodyBgColor2: "#26213c",
+    bodyBgAngle: 145,
+    bodyBgOpacity: 92,
+    hideAvatarBg: false,
+    textColor: "#eceef5",
+    dialogueColor: "#c4b5fd",
+    dialogueStyle: "normal",
+    italicColor: "#aeb6cf",
+    nameColor: "#ffffff",
+    cornerUniform: true,
+    cornerRadius: 14,
+    cornerTL: 14,
+    cornerTR: 14,
+    cornerBR: 14,
+    cornerBL: 14,
+    paddingSize: "normal",
+    frameStyle: "ribbon_accent",
+    frameColor: "#8b7cf8",
+    frameAccentColor: "#a78bfa",
+    borderWidth: 1,
+    shadowIntensity: "soft",
+    decoIcon: "none",
+    decoPlacement: "top_right",
+    decoColor: "#a78bfa",
+    decoSize: 22,
+    decoOpacity: 65,
+    avatarPosition: "default",
+    avatarShape: "default",
+    avatarRing: "none"
+  };
+}
 function createDefaultMessageStyleConfig() {
   return {
     enabled: false,
+    styleMode: "custom_css",
     css: "",
     forceImportant: true,
     signatureHtml: "",
-    signaturePosition: "message_footer"
+    signaturePosition: "message_footer",
+    boxBuilder: createDefaultBoxBuilderConfig()
   };
 }
 function createEmptyPersonaData() {
@@ -217,6 +255,7 @@ var STAR_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none"
 var STAR_FILLED_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>';
 var TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M7 7l1 13h8l1-13"/></svg>';
 var POWER_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>';
+var BOX_STUDIO_ICON_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="6" y="8" width="12" height="8" rx="1.5" stroke-dasharray="2 2"/><path d="M17.5 2.5l.7 1.5 1.5.7-1.5.7-.7 1.5-.7-1.5-1.5-.7 1.5-.7.7-1.5z"/></svg>';
 var PERSONA_STUDIO_CSS = `
 .ps-root {
   display: flex;
@@ -763,10 +802,319 @@ var PERSONA_STUDIO_CSS = `
 }
 
 .ps-preview-bubble {
-  padding: 10px 12px;
-  border-radius: 10px;
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.14));
   background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.ps-preview-inner {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ps-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ps-preview-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ps-preview-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(124, 110, 246, 0.2);
+  color: #e4e0ff;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.ps-preview-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ps-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ps-preview-name {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ps-preview-time {
+  font-size: 10px;
+  opacity: 0.72;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+.ps-preview-dialogue {
+  quotes: none;
+}
+
+/* Style Mode Switch & Summary Card */
+.ps-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--lumiverse-bg, rgba(12, 14, 22, 0.55));
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+}
+
+.ps-mode-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--lumiverse-text-muted, #aeb4c7);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ps-mode-btn:hover {
+  color: var(--lumiverse-text, #f0f2f8);
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.05));
+}
+
+.ps-mode-btn.ps-active {
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.24));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: var(--lumiverse-text, #ffffff);
+}
+
+.ps-box-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: var(--lumiverse-bg, rgba(12, 14, 22, 0.45));
+}
+
+.ps-swatch-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.ps-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Box Studio Modal */
+.ps-box-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--lumiverse-text, #eceef5);
+  font-family: var(--lumiverse-font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 12px;
+}
+
+.ps-box-preview-stage {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: rgba(8, 10, 18, 0.58);
+}
+
+.ps-box-subtabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ps-box-subtab {
+  appearance: none;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text-dim, #aeb4c7);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+
+.ps-box-subtab:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.09));
+  color: var(--lumiverse-text, #ffffff);
+}
+
+.ps-box-subtab.ps-active {
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.24));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: #ffffff;
+}
+
+.ps-box-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 7px;
+}
+
+.ps-box-preset-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.11));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text, #eceef5);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.ps-box-preset-card:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.08));
+}
+
+.ps-box-preset-card.ps-active {
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.18));
+}
+
+.ps-box-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 8px;
+}
+
+.ps-box-color-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.03));
+}
+
+.ps-box-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ps-box-slider-row input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+}
+
+.ps-box-pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ps-box-pill {
+  appearance: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text-dim, #b7bdd0);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ps-box-pill.ps-active {
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.24));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: #ffffff;
+}
+
+.ps-box-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 6px;
+}
+
+.ps-box-icon-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.03));
+  color: var(--lumiverse-text-dim, #c2c8da);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.ps-box-icon-btn:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.08));
+}
+
+.ps-box-icon-btn.ps-active {
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.24));
+  color: #ffffff;
+}
+
+.ps-box-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
 }
 
 .ps-empty {
@@ -1554,6 +1902,742 @@ function createAddonFoldersEnhancer(ctx, callbacks) {
   };
 }
 
+// src/shared/box-studio.ts
+var BOX_DECO_ICONS = [
+  { id: "none", label: "None", svgInner: "" },
+  {
+    id: "candy",
+    label: "Candy",
+    svgInner: '<path fill="currentColor" d="M8.5 7.5a5 5 0 0 1 7.1 0l.9.9a5 5 0 0 1 0 7.1l-.9.9a5 5 0 0 1-7.1 0l-.9-.9a5 5 0 0 1 0-7.1l.9-.9zm-2.4 7.7L2.5 16l2 2-1 3 3-1 2 2 .8-3.6-3.2-3.2zM14.7 5.6L15.5 2l2 2 3-1-1 3 2 2-3.6.8-3.2-3.2z"/><path fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.5" stroke-linecap="round" d="M9.8 10.2c1.4-.4 3.2.5 3.9 1.9m-4.2 2.1c1.2-.2 2.5.4 3.1 1.5"/>'
+  },
+  {
+    id: "skull",
+    label: "Skull",
+    svgInner: '<path fill="currentColor" d="M12 2.5C7 2.5 3.5 6 3.5 10.7c0 2.6 1.2 4.9 3.1 6.3V20a1.5 1.5 0 0 0 1.5 1.5h7.8a1.5 1.5 0 0 0 1.5-1.5v-3c1.9-1.4 3.1-3.7 3.1-6.3C20.5 6 17 2.5 12 2.5z"/><circle cx="9" cy="11.5" r="2.1" fill="#12121b"/><circle cx="15" cy="11.5" r="2.1" fill="#12121b"/><path fill="#12121b" d="M12 13.7l-1.3 2h2.6L12 13.7z"/><path stroke="#12121b" stroke-width="1.4" stroke-linecap="round" d="M9.5 18.5v2.5M12 18.5v2.5M14.5 18.5v2.5"/>'
+  },
+  {
+    id: "cherries",
+    label: "Cherries",
+    svgInner: '<path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M12 4.2c-2.6 2.8-4.5 6-5.2 9.3M12 4.2c2.2 2.8 4 6.2 5 9.6"/><path fill="currentColor" opacity="0.88" d="M12 4.2c2.2-1.8 5.2-1.6 6.4.4-1.8 1.6-4.4 1.4-6.4-.4z"/><circle cx="7" cy="16.5" r="4.1" fill="currentColor"/><circle cx="16.5" cy="17.1" r="4" fill="currentColor"/><circle cx="5.6" cy="15.2" r="1" fill="#ffffff" opacity="0.5"/><circle cx="15.1" cy="15.8" r="1" fill="#ffffff" opacity="0.5"/>'
+  },
+  {
+    id: "heart",
+    label: "Heart",
+    svgInner: '<path fill="currentColor" d="M12 20.6l-1.4-1.3C5.4 14.6 2.2 11.7 2.2 8.1A4.9 4.9 0 0 1 7.2 3.2c1.8 0 3.5.9 4.8 2.3a6.5 6.5 0 0 1 4.8-2.3 4.9 4.9 0 0 1 5 4.9c0 3.6-3.2 6.5-8.4 11.2L12 20.6z"/>'
+  },
+  {
+    id: "sparkle",
+    label: "Sparkle",
+    svgInner: '<path fill="currentColor" d="M11.5 2l1.9 5.6L19 9.5l-5.6 1.9L11.5 17l-1.9-5.6L4 9.5l5.6-1.9L11.5 2zm6.8 12l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6zM5.5 15.5l.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6.6-1.9z"/>'
+  },
+  {
+    id: "crown",
+    label: "Crown",
+    svgInner: '<path fill="currentColor" d="M3 18.2h18l1.2-9.2-5.2 3.9-5-6.9-5 6.9-5.2-3.9L3 18.2zm0 2.3h18V22H3v-1.5z"/><circle cx="12" cy="4.4" r="1.3" fill="currentColor"/><circle cx="2.5" cy="7.4" r="1.1" fill="currentColor"/><circle cx="21.5" cy="7.4" r="1.1" fill="currentColor"/>'
+  },
+  {
+    id: "moon",
+    label: "Moon",
+    svgInner: '<path fill="currentColor" d="M15.8 3.2a8.8 8.8 0 1 0 5.4 14.5 7.4 7.4 0 0 1-5.4-14.5z"/><path fill="currentColor" d="M17.5 4.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7.7-2z"/>'
+  },
+  {
+    id: "butterfly",
+    label: "Butterfly",
+    svgInner: '<path fill="currentColor" d="M12 9.5C9.5 4 3 3.5 3 8.2c0 2.6 2.4 4.3 4.8 4.8-2 .8-3.6 2.4-3.2 4.5.5 2.4 3.6 3 6.4 0 .4-.4.7-1 1-1.6.3.6.6 1.2 1 1.6 2.8 3 5.9 2.4 6.4 0 .4-2.1-1.2-3.7-3.2-4.5 2.4-.5 4.8-2.2 4.8-4.8 0-4.7-6.5-4.2-9 1.3zm0 0v8"/>'
+  },
+  {
+    id: "paw",
+    label: "Paw",
+    svgInner: '<circle cx="6.2" cy="8.8" r="2.1" fill="currentColor"/><circle cx="10.2" cy="6.2" r="2.1" fill="currentColor"/><circle cx="14.5" cy="6.4" r="2.1" fill="currentColor"/><circle cx="18" cy="9.2" r="2" fill="currentColor"/><path fill="currentColor" d="M12 11.2c-3.1 0-5.6 2.5-5.6 5 0 2 1.7 3.3 3.6 3.1 1.1-.1 1.4-.4 2-.4s.9.3 2 .4c1.9.2 3.6-1.1 3.6-3.1 0-2.5-2.5-5-5.6-5z"/>'
+  },
+  {
+    id: "bow",
+    label: "Bow",
+    svgInner: '<path fill="currentColor" d="M12 10.6c-1.8-2.6-5.2-4.8-7.4-3.4-2.1 1.3-1.8 5.2.3 6.4 1.9 1.1 4.9-.5 6.4-2l-3.4 7.5 2.4-1.3 1.7 1.8V10.6zm0 0c1.8-2.6 5.2-4.8 7.4-3.4 2.1 1.3 1.8 5.2-.3 6.4-1.9 1.1-4.9-.5-6.4-2l3.4 7.5-2.4-1.3-1.7 1.8V10.6z"/><circle cx="12" cy="11.2" r="2" fill="currentColor"/>'
+  },
+  {
+    id: "flower",
+    label: "Flower",
+    svgInner: '<circle cx="12" cy="6.2" r="3.3" fill="currentColor"/><circle cx="17.5" cy="10.2" r="3.3" fill="currentColor"/><circle cx="15.4" cy="16.6" r="3.3" fill="currentColor"/><circle cx="8.6" cy="16.6" r="3.3" fill="currentColor"/><circle cx="6.5" cy="10.2" r="3.3" fill="currentColor"/><circle cx="12" cy="12" r="2.5" fill="#fef08a"/>'
+  },
+  {
+    id: "bat",
+    label: "Bat",
+    svgInner: '<path fill="currentColor" d="M12 8.8c-.9-1.4-1.4-2.8-1.4-2.8l-1.4 2.1C6.5 6.6 3.5 7.2 2 9.5c2 .6 3 2.1 2.8 4.2 1.8-.8 3.6-.5 4.8.8.8-.8 1.6-.6 2.4.7.8-1.3 1.6-1.5 2.4-.7 1.2-1.3 3-1.6 4.8-.8-.2-2.1.8-3.6 2.8-4.2-1.5-2.3-4.5-2.9-7.2-1.4L13.4 6s-.5 1.4-1.4 2.8z"/>'
+  },
+  {
+    id: "star",
+    label: "Star",
+    svgInner: '<path fill="currentColor" d="M12 2.5l2.8 5.9 6.5.9-4.7 4.5 1.1 6.4L12 17.1l-5.7 3.1 1.1-6.4-4.7-4.5 6.5-.9L12 2.5z"/>'
+  },
+  {
+    id: "music",
+    label: "Music",
+    svgInner: '<path fill="currentColor" d="M9 17.5a2.8 2.8 0 1 1-1.5-2.5V6.5l10.5-2V15a2.8 2.8 0 1 1-1.5-2.5V7.1l-7.5 1.4v9z"/>'
+  }
+];
+var VALID_FRAME_STYLES = [
+  "none",
+  "solid",
+  "double_ornate",
+  "dashed_stitch",
+  "neon_glow",
+  "retro_bevel",
+  "ribbon_accent",
+  "lace_scallop"
+];
+var VALID_SHADOWS = [
+  "none",
+  "soft",
+  "dramatic",
+  "neon"
+];
+var VALID_DECO_ICONS = BOX_DECO_ICONS.map((i) => i.id);
+var VALID_DECO_PLACEMENTS = [
+  "top_right",
+  "top_left",
+  "bottom_right",
+  "bottom_left",
+  "top_corners",
+  "all_corners",
+  "watermark"
+];
+var VALID_AVATAR_POSITIONS = [
+  "default",
+  "right",
+  "left",
+  "top_center",
+  "hidden"
+];
+var VALID_AVATAR_SHAPES = [
+  "default",
+  "circle",
+  "rounded",
+  "square",
+  "arch"
+];
+var VALID_AVATAR_RINGS = [
+  "none",
+  "frame_match",
+  "double_ring"
+];
+var VALID_DIALOGUE_STYLES = [
+  "normal",
+  "bold",
+  "glow",
+  "pill_tint"
+];
+var VALID_PADDING_SIZES = ["compact", "normal", "cozy"];
+var BOX_STUDIO_PRESETS = [
+  {
+    id: "kawaii_candy",
+    name: "Sweet Candy",
+    tagline: "Plush pastel frame & candy wrap",
+    swatchColors: ["#432245", "#ff8fd4"],
+    config: {
+      presetId: "kawaii_candy",
+      bodyBgMode: "gradient",
+      bodyBgColor: "#331a39",
+      bodyBgColor2: "#4b2349",
+      bodyBgAngle: 135,
+      bodyBgOpacity: 94,
+      hideAvatarBg: false,
+      textColor: "#fff1f8",
+      dialogueColor: "#ff9de2",
+      dialogueStyle: "bold",
+      italicColor: "#e6b8dc",
+      nameColor: "#ffd6f2",
+      cornerUniform: true,
+      cornerRadius: 24,
+      cornerTL: 24,
+      cornerTR: 24,
+      cornerBR: 24,
+      cornerBL: 24,
+      paddingSize: "cozy",
+      frameStyle: "dashed_stitch",
+      frameColor: "#ff7bc9",
+      frameAccentColor: "#f9a8d4",
+      borderWidth: 2,
+      shadowIntensity: "soft",
+      decoIcon: "candy",
+      decoPlacement: "top_corners",
+      decoColor: "#ff9de2",
+      decoSize: 24,
+      decoOpacity: 85,
+      avatarPosition: "right",
+      avatarShape: "circle",
+      avatarRing: "double_ring"
+    }
+  },
+  {
+    id: "gothic_velvet",
+    name: "Gothic Velvet",
+    tagline: "Velvet plum card, crimson frame & skull",
+    swatchColors: ["#220d1a", "#e11d48"],
+    config: {
+      presetId: "gothic_velvet",
+      bodyBgMode: "gradient",
+      bodyBgColor: "#140912",
+      bodyBgColor2: "#2a0e1d",
+      bodyBgAngle: 160,
+      bodyBgOpacity: 96,
+      hideAvatarBg: true,
+      textColor: "#f3e6ec",
+      dialogueColor: "#fda4af",
+      dialogueStyle: "glow",
+      italicColor: "#c49aa8",
+      nameColor: "#ffe4e6",
+      cornerUniform: true,
+      cornerRadius: 6,
+      cornerTL: 6,
+      cornerTR: 6,
+      cornerBR: 6,
+      cornerBL: 6,
+      paddingSize: "normal",
+      frameStyle: "double_ornate",
+      frameColor: "#be123c",
+      frameAccentColor: "#fb7185",
+      borderWidth: 2,
+      shadowIntensity: "dramatic",
+      decoIcon: "skull",
+      decoPlacement: "top_right",
+      decoColor: "#fb7185",
+      decoSize: 24,
+      decoOpacity: 80,
+      avatarPosition: "right",
+      avatarShape: "arch",
+      avatarRing: "frame_match"
+    }
+  },
+  {
+    id: "cherry_soda",
+    name: "Cherry Pop",
+    tagline: "Warm rose dark fizz & twin cherries",
+    swatchColors: ["#3b1121", "#fb7185"],
+    config: {
+      presetId: "cherry_soda",
+      bodyBgMode: "gradient",
+      bodyBgColor: "#2d0e19",
+      bodyBgColor2: "#441526",
+      bodyBgAngle: 145,
+      bodyBgOpacity: 94,
+      hideAvatarBg: false,
+      textColor: "#fff0f3",
+      dialogueColor: "#ff758f",
+      dialogueStyle: "pill_tint",
+      italicColor: "#e8b4c0",
+      nameColor: "#ffb3c1",
+      cornerUniform: false,
+      cornerRadius: 18,
+      cornerTL: 22,
+      cornerTR: 6,
+      cornerBR: 22,
+      cornerBL: 22,
+      paddingSize: "normal",
+      frameStyle: "lace_scallop",
+      frameColor: "#fb7185",
+      frameAccentColor: "#fda4af",
+      borderWidth: 2,
+      shadowIntensity: "soft",
+      decoIcon: "cherries",
+      decoPlacement: "bottom_left",
+      decoColor: "#ff4d6d",
+      decoSize: 26,
+      decoOpacity: 88,
+      avatarPosition: "right",
+      avatarShape: "circle",
+      avatarRing: "frame_match"
+    }
+  },
+  {
+    id: "celestial_dream",
+    name: "Starlit Velvet",
+    tagline: "Midnight indigo, gold filigree & moon",
+    swatchColors: ["#111936", "#facc15"],
+    config: {
+      presetId: "celestial_dream",
+      bodyBgMode: "gradient",
+      bodyBgColor: "#0e1530",
+      bodyBgColor2: "#1c244f",
+      bodyBgAngle: 150,
+      bodyBgOpacity: 95,
+      hideAvatarBg: false,
+      textColor: "#eef2ff",
+      dialogueColor: "#fde047",
+      dialogueStyle: "glow",
+      italicColor: "#b8c3eb",
+      nameColor: "#fef08a",
+      cornerUniform: true,
+      cornerRadius: 16,
+      cornerTL: 16,
+      cornerTR: 16,
+      cornerBR: 16,
+      cornerBL: 16,
+      paddingSize: "cozy",
+      frameStyle: "double_ornate",
+      frameColor: "#eab308",
+      frameAccentColor: "#fef08a",
+      borderWidth: 1,
+      shadowIntensity: "dramatic",
+      decoIcon: "moon",
+      decoPlacement: "top_corners",
+      decoColor: "#fde047",
+      decoSize: 24,
+      decoOpacity: 82,
+      avatarPosition: "right",
+      avatarShape: "circle",
+      avatarRing: "double_ring"
+    }
+  },
+  {
+    id: "cyber_neon",
+    name: "Neon Terminal",
+    tagline: "Crisp dark cyber frame & glowing cyan",
+    swatchColors: ["#09131d", "#22d3ee"],
+    config: {
+      presetId: "cyber_neon",
+      bodyBgMode: "solid",
+      bodyBgColor: "#0b131e",
+      bodyBgColor2: "#121f31",
+      bodyBgAngle: 135,
+      bodyBgOpacity: 95,
+      hideAvatarBg: true,
+      textColor: "#e2f5ff",
+      dialogueColor: "#34d399",
+      dialogueStyle: "bold",
+      italicColor: "#8ec5de",
+      nameColor: "#22d3ee",
+      cornerUniform: false,
+      cornerRadius: 6,
+      cornerTL: 14,
+      cornerTR: 2,
+      cornerBR: 14,
+      cornerBL: 2,
+      paddingSize: "normal",
+      frameStyle: "neon_glow",
+      frameColor: "#22d3ee",
+      frameAccentColor: "#e879f9",
+      borderWidth: 2,
+      shadowIntensity: "neon",
+      decoIcon: "sparkle",
+      decoPlacement: "top_left",
+      decoColor: "#22d3ee",
+      decoSize: 22,
+      decoOpacity: 90,
+      avatarPosition: "left",
+      avatarShape: "square",
+      avatarRing: "frame_match"
+    }
+  },
+  {
+    id: "cottage_letter",
+    name: "Parchment Letter",
+    tagline: "Cozy sepia stationery, stitch & ribbon bow",
+    swatchColors: ["#2d231b", "#e8b48c"],
+    config: {
+      presetId: "cottage_letter",
+      bodyBgMode: "gradient",
+      bodyBgColor: "#241b15",
+      bodyBgColor2: "#34271e",
+      bodyBgAngle: 165,
+      bodyBgOpacity: 96,
+      hideAvatarBg: false,
+      textColor: "#f7ede2",
+      dialogueColor: "#fbcfe8",
+      dialogueStyle: "normal",
+      italicColor: "#d6bfae",
+      nameColor: "#fde68a",
+      cornerUniform: true,
+      cornerRadius: 10,
+      cornerTL: 10,
+      cornerTR: 10,
+      cornerBR: 10,
+      cornerBL: 10,
+      paddingSize: "cozy",
+      frameStyle: "dashed_stitch",
+      frameColor: "#d6a47c",
+      frameAccentColor: "#f3d5b5",
+      borderWidth: 1,
+      shadowIntensity: "soft",
+      decoIcon: "bow",
+      decoPlacement: "top_right",
+      decoColor: "#f9a8d4",
+      decoSize: 24,
+      decoOpacity: 80,
+      avatarPosition: "top_center",
+      avatarShape: "rounded",
+      avatarRing: "frame_match"
+    }
+  },
+  {
+    id: "retro_y2k",
+    name: "Y2K Pixel",
+    tagline: "Chunky bevel frame & iridescent lilac",
+    swatchColors: ["#1f1e3f", "#a78bfa"],
+    config: {
+      presetId: "retro_y2k",
+      bodyBgMode: "gradient",
+      bodyBgColor: "#1d1b3a",
+      bodyBgColor2: "#2c2459",
+      bodyBgAngle: 120,
+      bodyBgOpacity: 96,
+      hideAvatarBg: true,
+      textColor: "#f1f0ff",
+      dialogueColor: "#f0abfc",
+      dialogueStyle: "pill_tint",
+      italicColor: "#bab5e8",
+      nameColor: "#a5f3fc",
+      cornerUniform: true,
+      cornerRadius: 4,
+      cornerTL: 4,
+      cornerTR: 4,
+      cornerBR: 4,
+      cornerBL: 4,
+      paddingSize: "normal",
+      frameStyle: "retro_bevel",
+      frameColor: "#c084fc",
+      frameAccentColor: "#38bdf8",
+      borderWidth: 2,
+      shadowIntensity: "none",
+      decoIcon: "butterfly",
+      decoPlacement: "top_right",
+      decoColor: "#f0abfc",
+      decoSize: 24,
+      decoOpacity: 85,
+      avatarPosition: "left",
+      avatarShape: "square",
+      avatarRing: "double_ring"
+    }
+  },
+  {
+    id: "royal_crest",
+    name: "Royal Crest",
+    tagline: "Regal burgundy & gilded crown border",
+    swatchColors: ["#2d1122", "#fbbf24"],
+    config: {
+      presetId: "royal_crest",
+      bodyBgMode: "gradient",
+      bodyBgColor: "#250f1e",
+      bodyBgColor2: "#17142b",
+      bodyBgAngle: 155,
+      bodyBgOpacity: 96,
+      hideAvatarBg: false,
+      textColor: "#faf5ff",
+      dialogueColor: "#fde68a",
+      dialogueStyle: "bold",
+      italicColor: "#d9c2d1",
+      nameColor: "#fbbf24",
+      cornerUniform: true,
+      cornerRadius: 12,
+      cornerTL: 12,
+      cornerTR: 12,
+      cornerBR: 12,
+      cornerBL: 12,
+      paddingSize: "cozy",
+      frameStyle: "double_ornate",
+      frameColor: "#d97706",
+      frameAccentColor: "#fcd34d",
+      borderWidth: 2,
+      shadowIntensity: "dramatic",
+      decoIcon: "crown",
+      decoPlacement: "watermark",
+      decoColor: "#fbbf24",
+      decoSize: 26,
+      decoOpacity: 20,
+      avatarPosition: "top_center",
+      avatarShape: "arch",
+      avatarRing: "double_ring"
+    }
+  },
+  {
+    id: "frost_glass",
+    name: "Frosted Crystal",
+    tagline: "Translucent glacial cyan & crisp corners",
+    swatchColors: ["#132638", "#7dd3fc"],
+    config: {
+      presetId: "frost_glass",
+      bodyBgMode: "gradient",
+      bodyBgColor: "#0f2133",
+      bodyBgColor2: "#1b334b",
+      bodyBgAngle: 140,
+      bodyBgOpacity: 78,
+      hideAvatarBg: false,
+      textColor: "#f0f9ff",
+      dialogueColor: "#7dd3fc",
+      dialogueStyle: "glow",
+      italicColor: "#bae6fd",
+      nameColor: "#e0f2fe",
+      cornerUniform: true,
+      cornerRadius: 20,
+      cornerTL: 20,
+      cornerTR: 20,
+      cornerBR: 20,
+      cornerBL: 20,
+      paddingSize: "normal",
+      frameStyle: "solid",
+      frameColor: "#38bdf8",
+      frameAccentColor: "#bae6fd",
+      borderWidth: 1,
+      shadowIntensity: "soft",
+      decoIcon: "star",
+      decoPlacement: "all_corners",
+      decoColor: "#bae6fd",
+      decoSize: 18,
+      decoOpacity: 65,
+      avatarPosition: "default",
+      avatarShape: "circle",
+      avatarRing: "frame_match"
+    }
+  },
+  {
+    id: "minimal_clean",
+    name: "Clean Accent",
+    tagline: "Sleek ribbon bar with zero clutter",
+    swatchColors: ["#1b192b", "#8b7cf8"],
+    config: createDefaultBoxBuilderConfig()
+  }
+];
+var BOX_CORNER_PRESETS = [
+  { id: "sharp", label: "Sharp", uniform: true, radius: 4, tl: 4, tr: 4, br: 4, bl: 4 },
+  { id: "soft", label: "Soft", uniform: true, radius: 14, tl: 14, tr: 14, br: 14, bl: 14 },
+  { id: "plush", label: "Plush", uniform: true, radius: 26, tl: 26, tr: 26, br: 26, bl: 26 },
+  { id: "speech_right", label: "Tail Right", uniform: false, radius: 18, tl: 20, tr: 20, br: 4, bl: 20 },
+  { id: "speech_left", label: "Tail Left", uniform: false, radius: 18, tl: 20, tr: 20, br: 20, bl: 4 },
+  { id: "leaf", label: "Petal", uniform: false, radius: 18, tl: 24, tr: 4, br: 24, bl: 4 }
+];
+function clampInt(raw, min, max, fallback) {
+  const num = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : Number.NaN;
+  if (!Number.isFinite(num))
+    return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+function sanitizeHexColor(raw, fallback) {
+  if (typeof raw !== "string")
+    return fallback;
+  const trimmed = raw.trim();
+  if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+    const [, a, b, c] = trimmed.match(/^#(.)(.)(.)$/);
+    return `#${a}${a}${b}${b}${c}${c}`.toLowerCase();
+  }
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+  if (/^#[0-9a-f]{8}$/i.test(trimmed)) {
+    return trimmed.slice(0, 7).toLowerCase();
+  }
+  return fallback;
+}
+function hexToRgba(hex, opacityPct) {
+  const safe = sanitizeHexColor(hex, "#1b192b");
+  const r = Number.parseInt(safe.slice(1, 3), 16);
+  const g = Number.parseInt(safe.slice(3, 5), 16);
+  const b = Number.parseInt(safe.slice(5, 7), 16);
+  const alpha = Math.max(0, Math.min(1, opacityPct / 100));
+  const roundedAlpha = Math.round(alpha * 100) / 100;
+  return `rgba(${r}, ${g}, ${b}, ${roundedAlpha})`;
+}
+function sanitizeBoxBuilderConfig(raw, fallback) {
+  const base = fallback ? { ...fallback } : createDefaultBoxBuilderConfig();
+  if (!raw || typeof raw !== "object")
+    return base;
+  const rec = raw;
+  const presetId = typeof rec.presetId === "string" && rec.presetId.trim() ? rec.presetId.trim().slice(0, 48) : base.presetId;
+  const bodyBgMode = rec.bodyBgMode === "solid" || rec.bodyBgMode === "gradient" ? rec.bodyBgMode : base.bodyBgMode;
+  const frameStyle = VALID_FRAME_STYLES.includes(rec.frameStyle) ? rec.frameStyle : base.frameStyle;
+  const shadowIntensity = VALID_SHADOWS.includes(rec.shadowIntensity) ? rec.shadowIntensity : base.shadowIntensity;
+  const decoIcon = VALID_DECO_ICONS.includes(rec.decoIcon) ? rec.decoIcon : base.decoIcon;
+  const decoPlacement = VALID_DECO_PLACEMENTS.includes(rec.decoPlacement) ? rec.decoPlacement : base.decoPlacement;
+  const avatarPosition = VALID_AVATAR_POSITIONS.includes(rec.avatarPosition) ? rec.avatarPosition : base.avatarPosition;
+  const avatarShape = VALID_AVATAR_SHAPES.includes(rec.avatarShape) ? rec.avatarShape : base.avatarShape;
+  const avatarRing = VALID_AVATAR_RINGS.includes(rec.avatarRing) ? rec.avatarRing : base.avatarRing;
+  const dialogueStyle = VALID_DIALOGUE_STYLES.includes(rec.dialogueStyle) ? rec.dialogueStyle : base.dialogueStyle;
+  const paddingSize = VALID_PADDING_SIZES.includes(rec.paddingSize) ? rec.paddingSize : base.paddingSize;
+  return {
+    presetId,
+    bodyBgMode,
+    bodyBgColor: sanitizeHexColor(rec.bodyBgColor, base.bodyBgColor),
+    bodyBgColor2: sanitizeHexColor(rec.bodyBgColor2, base.bodyBgColor2),
+    bodyBgAngle: clampInt(rec.bodyBgAngle, 0, 360, base.bodyBgAngle),
+    bodyBgOpacity: clampInt(rec.bodyBgOpacity, 15, 100, base.bodyBgOpacity),
+    hideAvatarBg: typeof rec.hideAvatarBg === "boolean" ? rec.hideAvatarBg : base.hideAvatarBg,
+    textColor: sanitizeHexColor(rec.textColor, base.textColor),
+    dialogueColor: sanitizeHexColor(rec.dialogueColor, base.dialogueColor),
+    dialogueStyle,
+    italicColor: sanitizeHexColor(rec.italicColor, base.italicColor),
+    nameColor: sanitizeHexColor(rec.nameColor, base.nameColor),
+    cornerUniform: typeof rec.cornerUniform === "boolean" ? rec.cornerUniform : base.cornerUniform,
+    cornerRadius: clampInt(rec.cornerRadius, 0, 36, base.cornerRadius),
+    cornerTL: clampInt(rec.cornerTL, 0, 36, base.cornerTL),
+    cornerTR: clampInt(rec.cornerTR, 0, 36, base.cornerTR),
+    cornerBR: clampInt(rec.cornerBR, 0, 36, base.cornerBR),
+    cornerBL: clampInt(rec.cornerBL, 0, 36, base.cornerBL),
+    paddingSize,
+    frameStyle,
+    frameColor: sanitizeHexColor(rec.frameColor, base.frameColor),
+    frameAccentColor: sanitizeHexColor(rec.frameAccentColor, base.frameAccentColor),
+    borderWidth: clampInt(rec.borderWidth, 1, 5, base.borderWidth),
+    shadowIntensity,
+    decoIcon,
+    decoPlacement,
+    decoColor: sanitizeHexColor(rec.decoColor, base.decoColor),
+    decoSize: clampInt(rec.decoSize, 16, 44, base.decoSize),
+    decoOpacity: clampInt(rec.decoOpacity, 10, 100, base.decoOpacity),
+    avatarPosition,
+    avatarShape,
+    avatarRing
+  };
+}
+function getBoxPresetById(presetId) {
+  const found = BOX_STUDIO_PRESETS.find((p) => p.id === presetId);
+  return found ? sanitizeBoxBuilderConfig(found.config) : null;
+}
+function renderBoxDecoIconSvg(iconId, color = "currentColor", size = 18) {
+  const def = BOX_DECO_ICONS.find((i) => i.id === iconId);
+  if (!def || !def.svgInner) {
+    return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M9 9l6 6"/></svg>`;
+  }
+  const safeColor = color === "currentColor" ? "currentColor" : sanitizeHexColor(color, "#a78bfa");
+  const inner = def.svgInner.replace(/currentColor/g, safeColor);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${size}" height="${size}">${inner}</svg>`;
+}
+function buildBoxDecoIconDataUrl(iconId, color) {
+  if (iconId === "none")
+    return null;
+  const def = BOX_DECO_ICONS.find((i) => i.id === iconId);
+  if (!def || !def.svgInner)
+    return null;
+  const safeColor = sanitizeHexColor(color, "#a78bfa");
+  const colored = def.svgInner.replace(/currentColor/g, safeColor);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">${colored}</svg>`;
+  const encoded = encodeURIComponent(svg).replace(/[()']/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `url("data:image/svg+xml,${encoded}")`;
+}
+function compileBoxBuilderCss(rawConfig) {
+  const c = sanitizeBoxBuilderConfig(rawConfig);
+  const rules = [];
+  const bgRgba1 = hexToRgba(c.bodyBgColor, c.bodyBgOpacity);
+  const bgRgba2 = hexToRgba(c.bodyBgColor2, c.bodyBgOpacity);
+  const bgDecl = c.bodyBgMode === "gradient" ? `background: linear-gradient(${c.bodyBgAngle}deg, ${bgRgba1} 0%, ${bgRgba2} 100%);` : `background: ${bgRgba1};`;
+  const radiusCss = c.cornerUniform ? `${c.cornerRadius}px` : `${c.cornerTL}px ${c.cornerTR}px ${c.cornerBR}px ${c.cornerBL}px`;
+  let shadowDecl = "box-shadow: none;";
+  if (c.shadowIntensity === "soft") {
+    shadowDecl = "box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);";
+  } else if (c.shadowIntensity === "dramatic") {
+    shadowDecl = `box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 18px ${hexToRgba(c.frameColor, 28)};`;
+  } else if (c.shadowIntensity === "neon") {
+    shadowDecl = `box-shadow: 0 0 14px ${hexToRgba(c.frameColor, 72)}, 0 0 28px ${hexToRgba(c.frameAccentColor, 38)};`;
+  }
+  let borderDecl = "border: none;";
+  let outlineDecl = "";
+  let innerAfterRule = "";
+  if (c.frameStyle === "solid") {
+    borderDecl = `border: ${c.borderWidth}px solid ${c.frameColor};`;
+  } else if (c.frameStyle === "double_ornate") {
+    borderDecl = `border: ${c.borderWidth}px solid ${c.frameColor};`;
+    const insetPx = c.borderWidth + 4;
+    innerAfterRule = `&::after { content: ""; display: block; position: absolute; top: ${insetPx}px; right: ${insetPx}px; bottom: ${insetPx}px; left: ${insetPx}px; width: auto; height: auto; border: 1px solid ${hexToRgba(c.frameAccentColor, 82)}; border-radius: inherit; background: transparent; box-shadow: none; pointer-events: none; z-index: 2; }`;
+  } else if (c.frameStyle === "dashed_stitch") {
+    borderDecl = `border: ${c.borderWidth}px dashed ${c.frameColor};`;
+    innerAfterRule = `&::after { content: ""; display: block; position: absolute; top: 5px; right: 5px; bottom: 5px; left: 5px; width: auto; height: auto; border: 1px dotted ${hexToRgba(c.frameAccentColor, 76)}; border-radius: inherit; background: transparent; box-shadow: none; pointer-events: none; z-index: 2; }`;
+  } else if (c.frameStyle === "neon_glow") {
+    borderDecl = `border: ${c.borderWidth}px solid ${c.frameColor};`;
+    shadowDecl = `box-shadow: 0 0 12px ${hexToRgba(c.frameColor, 80)}, inset 0 0 12px ${hexToRgba(c.frameAccentColor, 36)};`;
+  } else if (c.frameStyle === "retro_bevel") {
+    const bw = Math.max(2, c.borderWidth);
+    borderDecl = `border: ${bw}px solid ${c.frameColor};`;
+    shadowDecl = `box-shadow: 4px 4px 0 ${c.frameAccentColor};`;
+  } else if (c.frameStyle === "ribbon_accent") {
+    borderDecl = `border: 1px solid ${hexToRgba(c.frameColor, 48)};`;
+    const baseShadow = c.shadowIntensity === "none" ? "" : `, ${shadowDecl.slice("box-shadow: ".length, -1)}`;
+    shadowDecl = `box-shadow: inset 4px 0 0 ${c.frameColor}${baseShadow};`;
+  } else if (c.frameStyle === "lace_scallop") {
+    borderDecl = `border: ${c.borderWidth}px dotted ${c.frameColor};`;
+    outlineDecl = `outline: 2px solid ${hexToRgba(c.frameAccentColor, 58)}; outline-offset: -4px;`;
+  }
+  rules.push(`& { position: relative; ${bgDecl} ${borderDecl} ${outlineDecl} border-radius: ${radiusCss}; ${shadowDecl} color: ${c.textColor}; --lumiverse-text: ${c.textColor}; --lumiverse-prose-dialogue: ${c.dialogueColor}; --lumiverse-prose-italic: ${c.italicColor}; --lumiverse-prose-bold: ${c.textColor}; --lcs-bubble-bg: ${bgRgba1}; --lcs-glass-bg: ${bgRgba1}; }`);
+  if (innerAfterRule) {
+    rules.push(innerAfterRule);
+  } else {
+    rules.push("&::after { content: none; display: none; }");
+  }
+  if (c.paddingSize === "compact") {
+    rules.push('[class*="bubble_"], .ps-preview-inner { position: relative; z-index: 1; padding: 6px 10px; }');
+  } else if (c.paddingSize === "cozy") {
+    rules.push('[class*="bubble_"], .ps-preview-inner { position: relative; z-index: 1; padding: 18px 22px; }');
+  } else {
+    rules.push('[class*="bubble_"], .ps-preview-inner { position: relative; z-index: 1; }');
+  }
+  rules.push(`[class*="content_"], [class*="prose_"], .message-body { color: ${c.textColor}; }`);
+  const dialogueExtra = c.dialogueStyle === "bold" ? " font-weight: 700;" : c.dialogueStyle === "glow" ? ` text-shadow: 0 0 8px ${hexToRgba(c.dialogueColor, 68)};` : c.dialogueStyle === "pill_tint" ? ` background: ${hexToRgba(c.dialogueColor, 16)}; padding: 1px 6px; border-radius: 6px;` : "";
+  rules.push(`[class*="proseDialogue"], q, .ps-preview-dialogue { color: ${c.dialogueColor};${dialogueExtra} }`);
+  rules.push(`[class*="proseItalic"], em, .ps-preview-italic { color: ${c.italicColor}; }`);
+  rules.push(`[class*="nameUser"], [class*="name_"], .ps-preview-name { color: ${c.nameColor}; }`);
+  if (c.hideAvatarBg) {
+    rules.push('[class*="avatarBg"] { display: none; }');
+  }
+  const iconUrl = buildBoxDecoIconDataUrl(c.decoIcon, c.decoColor);
+  if (iconUrl) {
+    const iconOpacity = Math.round(c.decoOpacity / 100 * 100) / 100;
+    let bgImgs = iconUrl;
+    let bgPos = "calc(100% - 10px) 10px";
+    let iconSizePx = `${c.decoSize}px`;
+    let zIndex = 3;
+    if (c.decoPlacement === "top_left") {
+      bgPos = "10px 10px";
+    } else if (c.decoPlacement === "bottom_right") {
+      bgPos = "calc(100% - 10px) calc(100% - 10px)";
+    } else if (c.decoPlacement === "bottom_left") {
+      bgPos = "10px calc(100% - 10px)";
+    } else if (c.decoPlacement === "top_corners") {
+      bgImgs = `${iconUrl}, ${iconUrl}`;
+      bgPos = "10px 10px, calc(100% - 10px) 10px";
+    } else if (c.decoPlacement === "all_corners") {
+      bgImgs = `${iconUrl}, ${iconUrl}, ${iconUrl}, ${iconUrl}`;
+      bgPos = "10px 10px, calc(100% - 10px) 10px, 10px calc(100% - 10px), calc(100% - 10px) calc(100% - 10px)";
+    } else if (c.decoPlacement === "watermark") {
+      bgPos = "center center";
+      iconSizePx = `${Math.round(c.decoSize * 2.4)}px`;
+      zIndex = 0;
+    }
+    rules.push(`&::before { content: ""; display: block; position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: auto; height: auto; border: none; border-radius: inherit; box-shadow: none; pointer-events: none; z-index: ${zIndex}; opacity: ${iconOpacity}; background-image: ${bgImgs}; background-position: ${bgPos}; background-repeat: no-repeat; background-size: ${iconSizePx}; }`);
+  } else {
+    rules.push("&::before { content: none; display: none; }");
+  }
+  if (c.avatarPosition === "right") {
+    rules.push("& { flex-direction: row-reverse; }", '[class*="header_"], .ps-preview-header { flex-direction: row-reverse; }', '[class*="headerLeft"], .ps-preview-header-left { flex-direction: row-reverse; }', '[class*="metaWrap"], .ps-preview-meta { align-items: flex-end; text-align: right; }');
+  } else if (c.avatarPosition === "left") {
+    rules.push("& { flex-direction: row; }", '[class*="header_"], .ps-preview-header { flex-direction: row; }', '[class*="headerLeft"], .ps-preview-header-left { flex-direction: row; }', '[class*="metaWrap"], .ps-preview-meta { align-items: flex-start; text-align: left; }');
+  } else if (c.avatarPosition === "top_center") {
+    rules.push("& { flex-direction: column; align-items: center; }", '[class*="header_"], .ps-preview-header { flex-direction: column; align-items: center; justify-content: center; }', '[class*="headerLeft"], .ps-preview-header-left { flex-direction: column; align-items: center; max-width: 100%; }', '[class*="metaWrap"], .ps-preview-meta { align-items: center; text-align: center; }');
+  } else if (c.avatarPosition === "hidden") {
+    rules.push('[class*="avatar_"]:not([class*="avatarBg"]), [class*="avatarBg"], .ps-preview-avatar { display: none; }');
+  }
+  if (c.avatarPosition !== "hidden") {
+    const avatarDecl = [];
+    if (c.avatarShape === "circle")
+      avatarDecl.push("border-radius: 999px;");
+    else if (c.avatarShape === "rounded")
+      avatarDecl.push("border-radius: 12px;");
+    else if (c.avatarShape === "square")
+      avatarDecl.push("border-radius: 2px;");
+    else if (c.avatarShape === "arch")
+      avatarDecl.push("border-radius: 999px 999px 8px 8px;");
+    if (c.avatarRing === "frame_match") {
+      avatarDecl.push(`border: 2px solid ${c.frameColor}; box-shadow: 0 0 10px ${hexToRgba(c.frameColor, 48)};`);
+    } else if (c.avatarRing === "double_ring") {
+      avatarDecl.push(`border: 2px solid ${c.frameColor}; outline: 2px solid ${c.frameAccentColor}; outline-offset: 2px;`);
+    }
+    if (avatarDecl.length > 0) {
+      rules.push(`[class*="avatar_"]:not([class*="avatarBg"]), .ps-preview-avatar { ${avatarDecl.join(" ")} }`);
+    }
+  }
+  return rules.join(`
+`);
+}
+function resolveEffectivePersonaRawCss(styleCfg) {
+  return styleCfg.styleMode === "box_studio" ? compileBoxBuilderCss(styleCfg.boxBuilder) : styleCfg.css;
+}
+
 // src/shared/css-scoper.ts
 var MAX_CUSTOM_CSS_LENGTH = 32768;
 function stripProhibitedControlChars(input) {
@@ -1845,8 +2929,11 @@ ${nested}
   return out.join(`
 `);
 }
-function buildPersonaUserMessageScopeSelector(personaId) {
+function buildPersonaUserMessageScopeSelector(personaId, messageId) {
   const safeId = escapeCssAttrValue(personaId);
+  if (messageId) {
+    return `[data-message-id="${escapeCssAttrValue(messageId)}"][data-part="user"][data-persona-studio-persona="${safeId}"]`;
+  }
   return `[data-message-id][data-part="user"][data-persona-studio-persona="${safeId}"]`;
 }
 function scopeCssToPersonaUserMessages(rawCss, personaId, options) {
@@ -1854,7 +2941,7 @@ function scopeCssToPersonaUserMessages(rawCss, personaId, options) {
   if (!sanitized.css) {
     return { css: "", warnings: sanitized.warnings };
   }
-  const scopePrefix = buildPersonaUserMessageScopeSelector(personaId);
+  const scopePrefix = buildPersonaUserMessageScopeSelector(personaId, options?.messageId);
   const withoutComments = stripCssComments(sanitized.css);
   const scoped = transformRuleList(withoutComments, scopePrefix, options?.forceImportant ?? true);
   return {
@@ -1936,9 +3023,10 @@ function createChatIntegration(ctx, callbacks) {
       const blocks = [];
       for (const [personaId, pData] of Object.entries(snapshot.store.personas)) {
         const styleCfg = pData.messageStyle;
-        if (!styleCfg.enabled || !styleCfg.css.trim())
+        const effectiveRawCss = resolveEffectivePersonaRawCss(styleCfg);
+        if (!styleCfg.enabled || !effectiveRawCss.trim())
           continue;
-        const scoped = scopeCssToPersonaUserMessages(styleCfg.css, personaId, {
+        const scoped = scopeCssToPersonaUserMessages(effectiveRawCss, personaId, {
           forceImportant: styleCfg.forceImportant
         });
         if (scoped.css) {
@@ -2801,6 +3889,627 @@ function createChatIntegration(ctx, callbacks) {
   };
 }
 
+// src/frontend/box-studio-modal.ts
+var PREVIEW_MESSAGE_ID = "ps-box-studio-preview";
+var FRAME_LABELS = [
+  { id: "none", label: "None" },
+  { id: "solid", label: "Solid" },
+  { id: "double_ornate", label: "Double Ornate" },
+  { id: "dashed_stitch", label: "Dashed Stitch" },
+  { id: "neon_glow", label: "Neon Glow" },
+  { id: "retro_bevel", label: "Retro Bevel" },
+  { id: "ribbon_accent", label: "Ribbon Bar" },
+  { id: "lace_scallop", label: "Lace Scallop" }
+];
+var SHADOW_LABELS = [
+  { id: "none", label: "None" },
+  { id: "soft", label: "Soft" },
+  { id: "dramatic", label: "Dramatic" },
+  { id: "neon", label: "Neon Glow" }
+];
+var PLACEMENT_LABELS = [
+  { id: "top_right", label: "Top Right" },
+  { id: "top_left", label: "Top Left" },
+  { id: "bottom_right", label: "Bottom Right" },
+  { id: "bottom_left", label: "Bottom Left" },
+  { id: "top_corners", label: "Top Corners" },
+  { id: "all_corners", label: "All 4 Corners" },
+  { id: "watermark", label: "Watermark" }
+];
+var AVATAR_POS_LABELS = [
+  { id: "default", label: "Theme Default" },
+  { id: "right", label: "Right" },
+  { id: "left", label: "Left" },
+  { id: "top_center", label: "Top Center" },
+  { id: "hidden", label: "Hidden" }
+];
+var AVATAR_SHAPE_LABELS = [
+  { id: "default", label: "Default" },
+  { id: "circle", label: "Circle" },
+  { id: "rounded", label: "Rounded" },
+  { id: "square", label: "Square" },
+  { id: "arch", label: "Arch" }
+];
+var AVATAR_RING_LABELS = [
+  { id: "none", label: "None" },
+  { id: "frame_match", label: "Match Frame" },
+  { id: "double_ring", label: "Double Ring" }
+];
+var DIALOGUE_STYLE_LABELS = [
+  { id: "normal", label: "Normal" },
+  { id: "bold", label: "Bold" },
+  { id: "glow", label: "Glow" },
+  { id: "pill_tint", label: "Tinted Pill" }
+];
+var PADDING_LABELS = [
+  { id: "compact", label: "Compact" },
+  { id: "normal", label: "Normal" },
+  { id: "cozy", label: "Cozy" }
+];
+function openBoxStudioModal(ctx, opts) {
+  let draft = sanitizeBoxBuilderConfig(opts.styleConfig.boxBuilder);
+  let activeTab = "presets";
+  let removePreviewStyle = null;
+  let injectedSig = null;
+  let closed = false;
+  const modal = ctx.ui.showModal({
+    title: "Box Studio — Build Your Own Box",
+    width: 840,
+    maxHeight: 720
+  });
+  function clearPreviewResources() {
+    if (removePreviewStyle) {
+      removePreviewStyle();
+      removePreviewStyle = null;
+    }
+    if (injectedSig) {
+      ctx.dom.uninject(injectedSig);
+      injectedSig = null;
+    }
+  }
+  function close() {
+    if (closed)
+      return;
+    closed = true;
+    clearPreviewResources();
+    modal.dismiss();
+    opts.onClosed?.();
+  }
+  modal.onDismiss(() => {
+    if (closed)
+      return;
+    closed = true;
+    clearPreviewResources();
+    opts.onClosed?.();
+  });
+  function syncPreviewStyle() {
+    if (removePreviewStyle) {
+      removePreviewStyle();
+      removePreviewStyle = null;
+    }
+    const rawCss = compileBoxBuilderCss(draft);
+    const scoped = scopeCssToPersonaUserMessages(rawCss, opts.persona.id, {
+      forceImportant: opts.styleConfig.forceImportant,
+      messageId: PREVIEW_MESSAGE_ID
+    });
+    if (scoped.css) {
+      removePreviewStyle = ctx.dom.addStyle(scoped.css);
+    }
+  }
+  function makeColorPickerRow(label, value, dataAttr, onUpdate) {
+    const hexLabel = el("span", { className: "ps-subtitle", text: value });
+    const input = el("input", {
+      attrs: {
+        type: "color",
+        value,
+        [dataAttr]: "true"
+      },
+      onChange: (ev) => {
+        const next = ev.target.value;
+        hexLabel.textContent = next;
+        onUpdate(next);
+        syncPreviewStyle();
+      }
+    });
+    input.addEventListener("input", () => {
+      hexLabel.textContent = input.value;
+      onUpdate(input.value);
+      syncPreviewStyle();
+    });
+    return el("label", { className: "ps-box-color-field" }, [
+      el("span", { text: label }),
+      el("span", { className: "ps-row" }, [hexLabel, input])
+    ]);
+  }
+  function makeSliderRow(label, value, min, max, unit, dataAttr, onUpdate) {
+    const valBadge = el("span", { className: "ps-subtitle", text: `${value}${unit}` });
+    const slider = el("input", {
+      attrs: {
+        type: "range",
+        min: String(min),
+        max: String(max),
+        value: String(value),
+        [dataAttr]: "true"
+      }
+    });
+    slider.addEventListener("input", () => {
+      const next = Number(slider.value);
+      valBadge.textContent = `${next}${unit}`;
+      onUpdate(next);
+      syncPreviewStyle();
+    });
+    return el("div", { className: "ps-col" }, [
+      el("div", { className: "ps-header" }, [
+        el("span", { text: label }),
+        valBadge
+      ]),
+      el("div", { className: "ps-box-slider-row" }, [slider])
+    ]);
+  }
+  const root = modal.root;
+  root.innerHTML = "";
+  const previewAvatarEl = el("div", { className: "ps-preview-avatar", attrs: { "data-ps-box-preview-avatar": "true" } }, [
+    opts.persona.imageId ? el("img", {
+      attrs: {
+        src: imageUrlFromId(opts.persona.imageId),
+        alt: opts.persona.name
+      }
+    }) : el("span", { text: (opts.persona.name[0] || "P").toUpperCase() })
+  ]);
+  const sigSlotEl = el("div", { className: "ps-col" });
+  const sigHtml = opts.styleConfig.signatureHtml.trim();
+  if (sigHtml) {
+    const rendered = renderSignatureHtml(sigHtml, {
+      personaName: opts.persona.name,
+      personaTitle: opts.persona.title,
+      expression: opts.activeExpressionLabel ?? "neutral"
+    });
+    if (rendered.trim()) {
+      injectedSig = ctx.dom.inject(sigSlotEl, `<div class="ps-sig-slot">${rendered}</div>`, "beforeend");
+    }
+  }
+  const bodyEl = el("div", { className: "message-body" }, [
+    el("div", {}, [
+      el("em", {
+        className: "ps-preview-italic",
+        text: "*She pauses beside the lantern-lit balustrade, tracing the gilded trim.*"
+      })
+    ]),
+    el("div", {}, [
+      el("q", {
+        className: "ps-preview-dialogue",
+        text: '"Careful — this custom message box might just steal the scene."'
+      }),
+      " ",
+      el("span", { text: "Even inline dialogue & narration adapt live." })
+    ])
+  ]);
+  const previewInnerChildren = [
+    el("div", { className: "ps-preview-header" }, [
+      el("div", { className: "ps-preview-header-left" }, [
+        el("div", { className: "ps-preview-meta" }, [
+          el("span", { className: "ps-preview-name", text: opts.persona.name }),
+          el("span", { className: "ps-preview-time", text: "#1 · Preview" })
+        ])
+      ])
+    ])
+  ];
+  if (opts.styleConfig.signaturePosition === "message_body_before") {
+    previewInnerChildren.push(sigSlotEl, bodyEl);
+  } else {
+    previewInnerChildren.push(bodyEl, sigSlotEl);
+  }
+  const previewBubble = el("div", {
+    className: "ps-preview-bubble",
+    attrs: {
+      "data-message-id": PREVIEW_MESSAGE_ID,
+      "data-part": "user",
+      "data-persona-studio-persona": opts.persona.id,
+      "data-ps-box-preview": "true"
+    }
+  }, [
+    previewAvatarEl,
+    el("div", { className: "ps-preview-inner" }, previewInnerChildren)
+  ]);
+  const tabsContainer = el("div", { className: "ps-box-subtabs" });
+  const panelContainer = el("div", { className: "ps-card" });
+  function renderTabs() {
+    tabsContainer.innerHTML = "";
+    const tabs = [
+      { id: "presets", label: "Presets" },
+      { id: "colors", label: "Colors" },
+      { id: "shape", label: "Shape & Frame" },
+      { id: "icons", label: "Icons" },
+      { id: "avatar", label: "Avatar" }
+    ];
+    for (const tab of tabs) {
+      tabsContainer.appendChild(el("button", {
+        className: activeTab === tab.id ? "ps-box-subtab ps-active" : "ps-box-subtab",
+        text: tab.label,
+        attrs: {
+          type: "button",
+          "data-ps-box-tab": tab.id
+        },
+        onClick: () => {
+          activeTab = tab.id;
+          renderTabs();
+          renderPanel();
+        }
+      }));
+    }
+  }
+  function renderPanel() {
+    panelContainer.innerHTML = "";
+    if (activeTab === "presets") {
+      panelContainer.appendChild(el("div", { className: "ps-header" }, [
+        el("strong", { text: "Pre-Built Message Bodies" }),
+        el("span", { className: "ps-subtitle", text: "Pick a starting box, then customize every detail across the tabs." })
+      ]));
+      const grid = el("div", { className: "ps-box-presets-grid" });
+      for (const preset of BOX_STUDIO_PRESETS) {
+        const isActive = draft.presetId === preset.id;
+        grid.appendChild(el("button", {
+          className: isActive ? "ps-box-preset-card ps-active" : "ps-box-preset-card",
+          attrs: {
+            type: "button",
+            "data-ps-box-preset": preset.id
+          },
+          onClick: () => {
+            const cloned = getBoxPresetById(preset.id);
+            if (cloned) {
+              draft = cloned;
+              syncPreviewStyle();
+              renderPanel();
+            }
+          }
+        }, [
+          el("div", { className: "ps-header" }, [
+            el("div", { className: "ps-row" }, [
+              el("span", {
+                className: "ps-swatch-pair"
+              }, [
+                el("span", {
+                  className: "ps-swatch-dot",
+                  attrs: { style: `background:${preset.swatchColors[0]}` }
+                }),
+                el("span", {
+                  className: "ps-swatch-dot",
+                  attrs: { style: `background:${preset.swatchColors[1]}` }
+                })
+              ]),
+              el("strong", { text: preset.name })
+            ]),
+            preset.config.decoIcon !== "none" ? el("span", { className: "ps-icon" }, [
+              svgIcon(renderBoxDecoIconSvg(preset.config.decoIcon, preset.swatchColors[1], 14))
+            ]) : null
+          ]),
+          el("span", { className: "ps-subtitle", text: preset.tagline })
+        ]));
+      }
+      panelContainer.appendChild(grid);
+      return;
+    }
+    if (activeTab === "colors") {
+      const fillPills = el("div", { className: "ps-box-pill-group" }, [
+        el("button", {
+          className: draft.bodyBgMode === "gradient" ? "ps-box-pill ps-active" : "ps-box-pill",
+          text: "Gradient",
+          attrs: { type: "button", "data-ps-box-bg-mode": "gradient" },
+          onClick: () => {
+            draft.bodyBgMode = "gradient";
+            syncPreviewStyle();
+            renderPanel();
+          }
+        }),
+        el("button", {
+          className: draft.bodyBgMode === "solid" ? "ps-box-pill ps-active" : "ps-box-pill",
+          text: "Solid",
+          attrs: { type: "button", "data-ps-box-bg-mode": "solid" },
+          onClick: () => {
+            draft.bodyBgMode = "solid";
+            syncPreviewStyle();
+            renderPanel();
+          }
+        })
+      ]);
+      const hideBgCheckbox = el("input", {
+        attrs: { type: "checkbox", "data-ps-box-hide-avatar-bg": "true" },
+        onChange: () => {
+          draft.hideAvatarBg = hideBgCheckbox.checked;
+          syncPreviewStyle();
+        }
+      });
+      hideBgCheckbox.checked = draft.hideAvatarBg;
+      panelContainer.appendChild(el("div", { className: "ps-header" }, [
+        el("span", { className: "ps-row" }, [el("strong", { text: "Body Fill:" }), fillPills]),
+        el("label", { className: "ps-row" }, [hideBgCheckbox, "Hide blurred avatar backdrop"])
+      ]));
+      const colorGrid = el("div", { className: "ps-box-form-grid" }, [
+        makeColorPickerRow("Body Color 1", draft.bodyBgColor, "data-ps-box-bg1", (v) => {
+          draft.bodyBgColor = v;
+        }),
+        draft.bodyBgMode === "gradient" ? makeColorPickerRow("Body Color 2", draft.bodyBgColor2, "data-ps-box-bg2", (v) => {
+          draft.bodyBgColor2 = v;
+        }) : null,
+        makeColorPickerRow("Body Text", draft.textColor, "data-ps-box-text-color", (v) => {
+          draft.textColor = v;
+        }),
+        makeColorPickerRow("Dialogue Color", draft.dialogueColor, "data-ps-box-dialogue-color", (v) => {
+          draft.dialogueColor = v;
+        }),
+        makeColorPickerRow("Italic / Narration", draft.italicColor, "data-ps-box-italic-color", (v) => {
+          draft.italicColor = v;
+        }),
+        makeColorPickerRow("Nameplate", draft.nameColor, "data-ps-box-name-color", (v) => {
+          draft.nameColor = v;
+        })
+      ]);
+      panelContainer.appendChild(colorGrid);
+      const dialoguePills = el("div", { className: "ps-box-pill-group" }, DIALOGUE_STYLE_LABELS.map((item) => el("button", {
+        className: draft.dialogueStyle === item.id ? "ps-box-pill ps-active" : "ps-box-pill",
+        text: item.label,
+        attrs: { type: "button", "data-ps-box-dialogue-style": item.id },
+        onClick: () => {
+          draft.dialogueStyle = item.id;
+          syncPreviewStyle();
+          renderPanel();
+        }
+      })));
+      panelContainer.appendChild(el("div", { className: "ps-row" }, [el("strong", { text: "Dialogue Emphasis:" }), dialoguePills]));
+      const sliderGrid = el("div", { className: "ps-box-form-grid" }, [
+        makeSliderRow("Body Opacity", draft.bodyBgOpacity, 15, 100, "%", "data-ps-box-opacity", (v) => {
+          draft.bodyBgOpacity = v;
+        }),
+        draft.bodyBgMode === "gradient" ? makeSliderRow("Gradient Angle", draft.bodyBgAngle, 0, 360, "°", "data-ps-box-angle", (v) => {
+          draft.bodyBgAngle = v;
+        }) : null
+      ]);
+      panelContainer.appendChild(sliderGrid);
+      return;
+    }
+    if (activeTab === "shape") {
+      panelContainer.appendChild(el("div", { className: "ps-row" }, [
+        el("strong", { text: "Corner Ratios:" }),
+        el("div", { className: "ps-box-pill-group" }, BOX_CORNER_PRESETS.map((cp) => el("button", {
+          className: "ps-box-pill",
+          text: cp.label,
+          attrs: { type: "button", "data-ps-box-corner-preset": cp.id },
+          onClick: () => {
+            draft.cornerUniform = cp.uniform;
+            draft.cornerRadius = cp.radius;
+            draft.cornerTL = cp.tl;
+            draft.cornerTR = cp.tr;
+            draft.cornerBR = cp.br;
+            draft.cornerBL = cp.bl;
+            syncPreviewStyle();
+            renderPanel();
+          }
+        })))
+      ]));
+      const uniformCheckbox = el("input", {
+        attrs: { type: "checkbox", "data-ps-box-corner-uniform": "true" },
+        onChange: () => {
+          draft.cornerUniform = uniformCheckbox.checked;
+          if (draft.cornerUniform) {
+            draft.cornerRadius = draft.cornerTL;
+          }
+          syncPreviewStyle();
+          renderPanel();
+        }
+      });
+      uniformCheckbox.checked = draft.cornerUniform;
+      panelContainer.appendChild(el("label", { className: "ps-row" }, [uniformCheckbox, "Link all 4 corners uniformly"]));
+      if (draft.cornerUniform) {
+        panelContainer.appendChild(makeSliderRow("Corner Radius", draft.cornerRadius, 0, 36, "px", "data-ps-box-radius", (v) => {
+          draft.cornerRadius = v;
+          draft.cornerTL = v;
+          draft.cornerTR = v;
+          draft.cornerBR = v;
+          draft.cornerBL = v;
+        }));
+      } else {
+        panelContainer.appendChild(el("div", { className: "ps-box-form-grid" }, [
+          makeSliderRow("Top-Left", draft.cornerTL, 0, 36, "px", "data-ps-box-corner-tl", (v) => {
+            draft.cornerTL = v;
+          }),
+          makeSliderRow("Top-Right", draft.cornerTR, 0, 36, "px", "data-ps-box-corner-tr", (v) => {
+            draft.cornerTR = v;
+          }),
+          makeSliderRow("Bottom-Right", draft.cornerBR, 0, 36, "px", "data-ps-box-corner-br", (v) => {
+            draft.cornerBR = v;
+          }),
+          makeSliderRow("Bottom-Left", draft.cornerBL, 0, 36, "px", "data-ps-box-corner-bl", (v) => {
+            draft.cornerBL = v;
+          })
+        ]));
+      }
+      panelContainer.appendChild(el("div", { className: "ps-row" }, [
+        el("strong", { text: "Padding:" }),
+        el("div", { className: "ps-box-pill-group" }, PADDING_LABELS.map((p) => el("button", {
+          className: draft.paddingSize === p.id ? "ps-box-pill ps-active" : "ps-box-pill",
+          text: p.label,
+          attrs: { type: "button", "data-ps-box-padding": p.id },
+          onClick: () => {
+            draft.paddingSize = p.id;
+            syncPreviewStyle();
+            renderPanel();
+          }
+        })))
+      ]));
+      panelContainer.appendChild(el("div", { className: "ps-col" }, [
+        el("strong", { text: "Frame Style:" }),
+        el("div", { className: "ps-box-pill-group" }, FRAME_LABELS.map((fr) => el("button", {
+          className: draft.frameStyle === fr.id ? "ps-box-pill ps-active" : "ps-box-pill",
+          text: fr.label,
+          attrs: { type: "button", "data-ps-box-frame": fr.id },
+          onClick: () => {
+            draft.frameStyle = fr.id;
+            syncPreviewStyle();
+            renderPanel();
+          }
+        })))
+      ]));
+      panelContainer.appendChild(el("div", { className: "ps-box-form-grid" }, [
+        makeColorPickerRow("Frame Color", draft.frameColor, "data-ps-box-frame-color", (v) => {
+          draft.frameColor = v;
+        }),
+        makeColorPickerRow("Accent / Glow", draft.frameAccentColor, "data-ps-box-frame-accent", (v) => {
+          draft.frameAccentColor = v;
+        }),
+        makeSliderRow("Border Width", draft.borderWidth, 1, 5, "px", "data-ps-box-border-width", (v) => {
+          draft.borderWidth = v;
+        })
+      ]));
+      panelContainer.appendChild(el("div", { className: "ps-row" }, [
+        el("strong", { text: "Shadow:" }),
+        el("div", { className: "ps-box-pill-group" }, SHADOW_LABELS.map((sh) => el("button", {
+          className: draft.shadowIntensity === sh.id ? "ps-box-pill ps-active" : "ps-box-pill",
+          text: sh.label,
+          attrs: { type: "button", "data-ps-box-shadow": sh.id },
+          onClick: () => {
+            draft.shadowIntensity = sh.id;
+            syncPreviewStyle();
+            renderPanel();
+          }
+        })))
+      ]));
+      return;
+    }
+    if (activeTab === "icons") {
+      panelContainer.appendChild(el("strong", { text: "Pre-Made Decorative Icons" }));
+      const iconGrid = el("div", { className: "ps-box-icon-grid" }, BOX_DECO_ICONS.map((icon) => {
+        const isActive = draft.decoIcon === icon.id;
+        return el("button", {
+          className: isActive ? "ps-box-icon-btn ps-active" : "ps-box-icon-btn",
+          attrs: { type: "button", "data-ps-box-icon": icon.id },
+          onClick: () => {
+            draft.decoIcon = icon.id;
+            syncPreviewStyle();
+            renderPanel();
+          }
+        }, [
+          svgIcon(renderBoxDecoIconSvg(icon.id, icon.id === "none" ? "currentColor" : draft.decoColor, 20)),
+          el("span", { text: icon.label })
+        ]);
+      }));
+      panelContainer.appendChild(iconGrid);
+      panelContainer.appendChild(el("div", { className: "ps-col" }, [
+        el("strong", { text: "Placement:" }),
+        el("div", { className: "ps-box-pill-group" }, PLACEMENT_LABELS.map((pl) => el("button", {
+          className: draft.decoPlacement === pl.id ? "ps-box-pill ps-active" : "ps-box-pill",
+          text: pl.label,
+          attrs: { type: "button", "data-ps-box-icon-placement": pl.id },
+          onClick: () => {
+            draft.decoPlacement = pl.id;
+            syncPreviewStyle();
+            renderPanel();
+          }
+        })))
+      ]));
+      panelContainer.appendChild(el("div", { className: "ps-box-form-grid" }, [
+        makeColorPickerRow("Icon Color", draft.decoColor, "data-ps-box-icon-color", (v) => {
+          draft.decoColor = v;
+        }),
+        makeSliderRow("Icon Size", draft.decoSize, 16, 44, "px", "data-ps-box-icon-size", (v) => {
+          draft.decoSize = v;
+        }),
+        makeSliderRow("Icon Opacity", draft.decoOpacity, 10, 100, "%", "data-ps-box-icon-opacity", (v) => {
+          draft.decoOpacity = v;
+        })
+      ]));
+      return;
+    }
+    panelContainer.appendChild(el("div", { className: "ps-col" }, [
+      el("strong", { text: "Avatar Position:" }),
+      el("div", { className: "ps-box-pill-group" }, AVATAR_POS_LABELS.map((ap) => el("button", {
+        className: draft.avatarPosition === ap.id ? "ps-box-pill ps-active" : "ps-box-pill",
+        text: ap.label,
+        attrs: { type: "button", "data-ps-box-avatar-pos": ap.id },
+        onClick: () => {
+          draft.avatarPosition = ap.id;
+          syncPreviewStyle();
+          renderPanel();
+        }
+      })))
+    ]));
+    panelContainer.appendChild(el("div", { className: "ps-col" }, [
+      el("strong", { text: "Avatar Shape:" }),
+      el("div", { className: "ps-box-pill-group" }, AVATAR_SHAPE_LABELS.map((sh) => el("button", {
+        className: draft.avatarShape === sh.id ? "ps-box-pill ps-active" : "ps-box-pill",
+        text: sh.label,
+        attrs: { type: "button", "data-ps-box-avatar-shape": sh.id },
+        onClick: () => {
+          draft.avatarShape = sh.id;
+          syncPreviewStyle();
+          renderPanel();
+        }
+      })))
+    ]));
+    panelContainer.appendChild(el("div", { className: "ps-col" }, [
+      el("strong", { text: "Avatar Frame Ring:" }),
+      el("div", { className: "ps-box-pill-group" }, AVATAR_RING_LABELS.map((rg) => el("button", {
+        className: draft.avatarRing === rg.id ? "ps-box-pill ps-active" : "ps-box-pill",
+        text: rg.label,
+        attrs: { type: "button", "data-ps-box-avatar-ring": rg.id },
+        onClick: () => {
+          draft.avatarRing = rg.id;
+          syncPreviewStyle();
+          renderPanel();
+        }
+      })))
+    ]));
+  }
+  const modalContent = el("div", { className: "ps-box-modal" }, [
+    el("div", { className: "ps-box-preview-stage" }, [
+      el("div", { className: "ps-header" }, [
+        el("span", { className: "ps-row" }, [
+          svgIcon(BOX_STUDIO_ICON_SVG),
+          el("strong", { text: `Live Preview — ${opts.persona.name}` })
+        ]),
+        el("span", { className: "ps-subtitle", text: "Applies only to this persona's user messages" })
+      ]),
+      previewBubble
+    ]),
+    tabsContainer,
+    panelContainer,
+    el("div", { className: "ps-box-footer" }, [
+      el("button", {
+        className: "ps-btn",
+        text: "Copy to Custom CSS",
+        attrs: { type: "button", "data-ps-box-to-css": "true" },
+        onClick: () => {
+          const clean = sanitizeBoxBuilderConfig(draft);
+          const compiled = compileBoxBuilderCss(clean);
+          opts.onConvertToCss(clean, compiled);
+          close();
+        }
+      }),
+      el("div", { className: "ps-row" }, [
+        el("button", {
+          className: "ps-btn",
+          text: "Cancel",
+          attrs: { type: "button", "data-ps-box-cancel": "true" },
+          onClick: () => close()
+        }),
+        el("button", {
+          className: "ps-btn ps-btn-primary",
+          text: "Save & Apply Box",
+          attrs: { type: "button", "data-ps-box-save": "true" },
+          onClick: () => {
+            opts.onSave(sanitizeBoxBuilderConfig(draft));
+            close();
+          }
+        })
+      ])
+    ])
+  ]);
+  root.appendChild(modalContent);
+  renderTabs();
+  renderPanel();
+  syncPreviewStyle();
+  return { close };
+}
+
 // src/frontend/studio-panel.ts
 var STUDIO_TABS = [
   { id: "gallery", label: "Gallery", iconSvg: GALLERY_STACK_ICON_SVG },
@@ -2817,6 +4526,8 @@ function createStudioPanel(ctx, callbacks) {
   let folderSearch = "";
   let galleryFavoritesOnly = false;
   let previewSignatureInjected = null;
+  let removeTabPreviewStyle = null;
+  let activeBoxModal = null;
   const disposers = [];
   const drawerHandle = ctx.ui.registerDrawerTab({
     id: "persona_studio",
@@ -2938,6 +4649,10 @@ function createStudioPanel(ctx, callbacks) {
     return snapshot.personas[0];
   }
   function clearPreviewSignature() {
+    if (removeTabPreviewStyle) {
+      removeTabPreviewStyle();
+      removeTabPreviewStyle = null;
+    }
     if (previewSignatureInjected) {
       ctx.dom.uninject(previewSignatureInjected);
       previewSignatureInjected = null;
@@ -3721,6 +5436,7 @@ function createStudioPanel(ctx, callbacks) {
   function renderStyleTab(snapshot, persona, data) {
     clearPreviewSignature();
     const cfg = data.messageStyle;
+    const currentMode = cfg.styleMode === "box_studio" ? "box_studio" : "custom_css";
     const section = el("div", { className: "ps-col", attrs: { "data-ps-tab-content": "style" } });
     section.appendChild(el("div", { className: snapshot.store.globalStyleKillSwitch ? "ps-banner-danger" : "ps-card" }, [
       el("div", { className: "ps-header" }, [
@@ -3771,26 +5487,119 @@ function createStudioPanel(ctx, callbacks) {
       }
     });
     sigTextarea.value = cfg.signatureHtml;
-    const editorCard = el("div", { className: "ps-card" }, [
-      el("div", { className: "ps-row" }, [
-        el("label", { className: "ps-row" }, [enabledCheckbox, "Enable Custom User-Message Style"]),
-        el("label", { className: "ps-row" }, [importantCheckbox, "Override Lumithemes (!important)"])
+    const launchBoxStudio = () => {
+      activeBoxModal?.close();
+      activeBoxModal = openBoxStudioModal(ctx, {
+        persona,
+        styleConfig: {
+          ...cfg,
+          forceImportant: importantCheckbox.checked,
+          signatureHtml: sigTextarea.value,
+          signaturePosition: posSelect.value
+        },
+        activeExpressionLabel: data.expressions[0]?.label ?? null,
+        onSave: (boxBuilder) => {
+          callbacks.send({
+            type: "ps:style:update",
+            personaId: persona.id,
+            patch: {
+              enabled: true,
+              forceImportant: importantCheckbox.checked,
+              styleMode: "box_studio",
+              boxBuilder,
+              signatureHtml: sigTextarea.value,
+              signaturePosition: posSelect.value
+            }
+          });
+        },
+        onConvertToCss: (boxBuilder, compiledCss) => {
+          callbacks.send({
+            type: "ps:style:update",
+            personaId: persona.id,
+            patch: {
+              enabled: true,
+              forceImportant: importantCheckbox.checked,
+              styleMode: "custom_css",
+              css: compiledCss,
+              boxBuilder,
+              signatureHtml: sigTextarea.value,
+              signaturePosition: posSelect.value
+            }
+          });
+        },
+        onClosed: () => {
+          activeBoxModal = null;
+        }
+      });
+    };
+    const modeSwitch = el("div", { className: "ps-mode-switch" }, [
+      el("button", {
+        className: currentMode === "box_studio" ? "ps-mode-btn ps-active" : "ps-mode-btn",
+        attrs: { type: "button", "data-ps-style-mode": "box_studio" },
+        onClick: () => {
+          if (currentMode === "box_studio")
+            return;
+          callbacks.send({
+            type: "ps:style:update",
+            personaId: persona.id,
+            patch: { styleMode: "box_studio" }
+          });
+        }
+      }, [svgIcon(BOX_STUDIO_ICON_SVG), "Build Your Own Box"]),
+      el("button", {
+        className: currentMode === "custom_css" ? "ps-mode-btn ps-active" : "ps-mode-btn",
+        attrs: { type: "button", "data-ps-style-mode": "custom_css" },
+        onClick: () => {
+          if (currentMode === "custom_css")
+            return;
+          callbacks.send({
+            type: "ps:style:update",
+            personaId: persona.id,
+            patch: { styleMode: "custom_css" }
+          });
+        }
+      }, [svgIcon(STYLE_ICON_SVG), "Custom CSS Override"])
+    ]);
+    const boxMeta = cfg.boxBuilder;
+    const presetInfo = BOX_STUDIO_PRESETS.find((p) => p.id === boxMeta.presetId);
+    const boxSummaryCard = el("div", { className: "ps-box-summary" }, [
+      el("div", { className: "ps-header" }, [
+        el("span", { className: "ps-row" }, [
+          el("span", { className: "ps-swatch-pair" }, [
+            el("span", {
+              className: "ps-swatch-dot",
+              attrs: { style: `background:${boxMeta.bodyBgColor}` }
+            }),
+            el("span", {
+              className: "ps-swatch-dot",
+              attrs: { style: `background:${boxMeta.dialogueColor}` }
+            }),
+            el("span", {
+              className: "ps-swatch-dot",
+              attrs: { style: `background:${boxMeta.frameColor}` }
+            })
+          ]),
+          el("strong", { text: presetInfo ? `Box: ${presetInfo.name}` : "Custom Box Build" })
+        ]),
+        boxMeta.decoIcon !== "none" ? el("span", { className: "ps-badge" }, [
+          svgIcon(renderBoxDecoIconSvg(boxMeta.decoIcon, boxMeta.decoColor, 13)),
+          boxMeta.decoIcon
+        ]) : null
       ]),
-      el("label", { text: "Custom CSS (automatically scoped ONLY to this persona's user messages):" }),
-      cssTextarea,
-      el("div", { className: "ps-row" }, [
-        el("label", { text: "Forum Signature Position:" }),
-        posSelect
-      ]),
-      el("label", {
-        text: "HTML Signature (sanitized with DOMPurify; supports {{persona_name}}, {{persona_title}}, {{expression}}):"
+      el("span", {
+        className: "ps-subtitle",
+        text: `Frame: ${boxMeta.frameStyle.replace(/_/g, " ")} · Avatar: ${boxMeta.avatarPosition.replace(/_/g, " ")} · Corners: ${boxMeta.cornerUniform ? `${boxMeta.cornerRadius}px` : "custom ratio"}`
       }),
-      sigTextarea,
       el("div", { className: "ps-row" }, [
         el("button", {
           className: "ps-btn ps-btn-primary",
-          text: "Save Style & Signature",
-          attrs: { type: "button", "data-ps-save-style": "true" },
+          attrs: { type: "button", "data-ps-open-box-studio": "true" },
+          onClick: launchBoxStudio
+        }, [svgIcon(BOX_STUDIO_ICON_SVG), "Open Box Studio"]),
+        el("button", {
+          className: "ps-btn ps-btn-sm",
+          text: "Copy to Custom CSS",
+          attrs: { type: "button", "data-ps-style-edit-compiled": "true" },
           onClick: () => {
             callbacks.send({
               type: "ps:style:update",
@@ -3798,21 +5607,70 @@ function createStudioPanel(ctx, callbacks) {
               patch: {
                 enabled: enabledCheckbox.checked,
                 forceImportant: importantCheckbox.checked,
-                css: cssTextarea.value,
-                signatureHtml: sigTextarea.value,
-                signaturePosition: posSelect.value
+                styleMode: "custom_css",
+                css: compileBoxBuilderCss(cfg.boxBuilder)
               }
             });
           }
         })
       ])
     ]);
-    section.appendChild(editorCard);
-    const scopedPreview = scopeCssToPersonaUserMessages(cfg.css, persona.id, {
-      forceImportant: cfg.forceImportant
+    const editorChildren = [
+      el("div", { className: "ps-row" }, [
+        el("label", { className: "ps-row" }, [enabledCheckbox, "Enable Custom User-Message Style"]),
+        el("label", { className: "ps-row" }, [importantCheckbox, "Override Lumithemes (!important)"])
+      ]),
+      modeSwitch
+    ];
+    if (currentMode === "box_studio") {
+      editorChildren.push(boxSummaryCard);
+    } else {
+      editorChildren.push(el("div", { className: "ps-header" }, [
+        el("label", { text: "Custom CSS (automatically scoped ONLY to this persona's user messages):" }),
+        el("button", {
+          className: "ps-btn ps-btn-sm",
+          attrs: { type: "button", "data-ps-open-box-studio": "true" },
+          onClick: launchBoxStudio
+        }, [svgIcon(BOX_STUDIO_ICON_SVG), "Open Box Studio"])
+      ]), cssTextarea);
+    }
+    editorChildren.push(el("div", { className: "ps-row" }, [
+      el("label", { text: "Forum Signature Position:" }),
+      posSelect
+    ]), el("label", {
+      text: "HTML Signature (sanitized with DOMPurify; supports {{persona_name}}, {{persona_title}}, {{expression}}):"
+    }), sigTextarea, el("div", { className: "ps-row" }, [
+      el("button", {
+        className: "ps-btn ps-btn-primary",
+        text: "Save Style & Signature",
+        attrs: { type: "button", "data-ps-save-style": "true" },
+        onClick: () => {
+          callbacks.send({
+            type: "ps:style:update",
+            personaId: persona.id,
+            patch: {
+              enabled: enabledCheckbox.checked,
+              forceImportant: importantCheckbox.checked,
+              styleMode: currentMode,
+              ...currentMode === "custom_css" ? { css: cssTextarea.value } : {},
+              signatureHtml: sigTextarea.value,
+              signaturePosition: posSelect.value
+            }
+          });
+        }
+      })
+    ]));
+    section.appendChild(el("div", { className: "ps-card" }, editorChildren));
+    const effectiveRawCss = resolveEffectivePersonaRawCss(cfg);
+    const scopedPreview = scopeCssToPersonaUserMessages(effectiveRawCss, persona.id, {
+      forceImportant: cfg.forceImportant,
+      messageId: "ps-preview"
     });
+    if (scopedPreview.css && !snapshot.store.globalStyleKillSwitch) {
+      removeTabPreviewStyle = ctx.dom.addStyle(scopedPreview.css);
+    }
     const previewSigContainer = el("div", { className: "ps-col" });
-    if (cfg.signatureHtml.trim()) {
+    if (cfg.signatureHtml.trim() && !snapshot.store.globalStyleKillSwitch) {
       const renderedSig = renderSignatureHtml(cfg.signatureHtml, {
         personaName: persona.name,
         personaTitle: persona.title,
@@ -3822,8 +5680,42 @@ function createStudioPanel(ctx, callbacks) {
         previewSignatureInjected = ctx.dom.inject(previewSigContainer, `<div class="ps-sig-slot">${renderedSig}</div>`, "beforeend");
       }
     }
+    const previewAvatar = el("div", { className: "ps-preview-avatar" }, [
+      persona.imageId ? el("img", { attrs: { src: imageUrlFromId(persona.imageId), alt: persona.name } }) : el("span", { text: (persona.name[0] || "P").toUpperCase() })
+    ]);
+    const previewBody = el("div", { className: "message-body" }, [
+      el("div", {}, [
+        el("em", {
+          className: "ps-preview-italic",
+          text: `*${persona.name} adjusts the collar and steps forward.*`
+        })
+      ]),
+      el("div", {}, [
+        el("q", {
+          className: "ps-preview-dialogue",
+          text: '"Ready when you are — let the scene begin!"'
+        })
+      ])
+    ]);
+    const previewInnerKids = [
+      el("div", { className: "ps-preview-header" }, [
+        el("div", { className: "ps-preview-header-left" }, [
+          el("div", { className: "ps-preview-meta" }, [
+            el("span", { className: "ps-preview-name", text: persona.name }),
+            el("span", { className: "ps-preview-time", text: "#1 · User Message Preview" })
+          ])
+        ])
+      ])
+    ];
+    if (cfg.signaturePosition === "message_body_before") {
+      previewInnerKids.push(previewSigContainer, previewBody);
+    } else {
+      previewInnerKids.push(previewBody, previewSigContainer);
+    }
     section.appendChild(el("div", { className: "ps-card" }, [
-      el("strong", { text: "Live Preview (User Message Only)" }),
+      el("strong", {
+        text: currentMode === "box_studio" ? "Live Preview — Box Studio (User Message Only)" : "Live Preview (User Message Only)"
+      }),
       el("div", {
         className: "ps-preview-bubble",
         attrs: {
@@ -3831,13 +5723,7 @@ function createStudioPanel(ctx, callbacks) {
           "data-part": "user",
           "data-persona-studio-persona": persona.id
         }
-      }, [
-        el("div", {
-          className: "message-body",
-          text: `Sample message sent as ${persona.name}.`
-        }),
-        previewSigContainer
-      ]),
+      }, [previewAvatar, el("div", { className: "ps-preview-inner" }, previewInnerKids)]),
       scopedPreview.warnings.length > 0 ? el("div", {
         className: "ps-banner-warn",
         text: `CSS sanitizer notice: ${scopedPreview.warnings.join(" ")}`
@@ -3940,6 +5826,8 @@ function createStudioPanel(ctx, callbacks) {
     render(callbacks.getSnapshot(), lastNotice);
   }
   function destroy() {
+    activeBoxModal?.close();
+    activeBoxModal = null;
     clearPreviewSignature();
     for (const dispose of disposers.splice(0)) {
       dispose();

@@ -523,4 +523,132 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     }
     expect(fe.sanitizationStrips).toEqual([]);
   });
+
+  test("Build Your Own Box (Box Studio) builds presets/colors/corners/icons/avatar, previews live, applies strictly to user chat bubbles, and exports to Custom CSS cleanly", async () => {
+    const stack = createFullStackSpindleBench({
+      manifest,
+      repoDir: REPO_DIR,
+      strictManifestPermissions: true,
+      strictUserRouting: true,
+      strictSanitization: true,
+    });
+    stack.backend.seedPersona(makePersona("p-aria", "Aria"));
+    stack.backend.setActivePersona("p-aria");
+    stack.backend.setActiveChat("chat-1");
+    await stack.loadBackend(BACKEND_BUNDLE);
+
+    const fe = await stack.openSession({
+      userId: "user-alice",
+      frontendModulePath: FRONTEND_BUNDLE,
+      activeChat: { chatId: "chat-1", characterId: "char-1" },
+      initialMessages: [
+        { id: "msg-char-1", content: "Hello traveler.", isUser: false },
+        { id: "msg-user-1", content: '"Watch this!"', isUser: true, personaId: "p-aria" },
+      ],
+    });
+    await stack.flush();
+
+    // Open Persona Studio -> Custom CSS & Signature tab -> Switch to Box Studio mode
+    const drawerRoot = fe.drawerTabs.get("persona_studio")!.root;
+    const styleTabBtn = drawerRoot.querySelector('[data-ps-tab="style"]') as HTMLElement;
+    fe.withGlobals(() => styleTabBtn.click());
+    await stack.flush();
+
+    const boxModeBtn = drawerRoot.querySelector('[data-ps-style-mode="box_studio"]') as HTMLElement;
+    expect(boxModeBtn).not.toBeNull();
+    fe.withGlobals(() => boxModeBtn.click());
+    await stack.flush();
+
+    const openBoxBtn = drawerRoot.querySelector('[data-ps-open-box-studio="true"]') as HTMLElement;
+    expect(openBoxBtn).not.toBeNull();
+    fe.withGlobals(() => openBoxBtn.click());
+    await stack.flush();
+
+    // Modal rendered with live preview bubble
+    expect(fe.openModals.size).toBe(1);
+    const modal = [...fe.openModals.values()][0]!;
+    const previewStage = modal.root.querySelector('[data-ps-box-preview="true"]') as HTMLElement;
+    expect(previewStage).not.toBeNull();
+
+    // Pick Sweet Candy preset
+    const candyPreset = modal.root.querySelector('[data-ps-box-preset="kawaii_candy"]') as HTMLElement;
+    expect(candyPreset).not.toBeNull();
+    fe.withGlobals(() => candyPreset.click());
+    await stack.flush();
+
+    const readPreviewStyles = () =>
+      Array.from(fe.document.head.querySelectorAll("style"))
+        .map((s) => s.textContent ?? "")
+        .find((s) => s.includes('data-message-id="ps-box-studio-preview"')) ?? "";
+    expect(readPreviewStyles()).toContain("#ff9de2");
+    expect(readPreviewStyles()).toContain("24px");
+
+    // Customize Colors tab (Dialogue Color)
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-tab="colors"]') as HTMLElement).click());
+    const dlgColorInput = modal.root.querySelector('[data-ps-box-dialogue-color="true"]') as HTMLInputElement;
+    dlgColorInput.value = "#7fffd4";
+    fe.withGlobals(() => dlgColorInput.dispatchEvent(new fe.window.Event("input", { bubbles: true })));
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-dialogue-style="pill_tint"]') as HTMLElement).click());
+    expect(readPreviewStyles()).toContain("#7fffd4");
+
+    // Customize Shape & Frame tab (Custom corner ratios)
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-tab="shape"]') as HTMLElement).click());
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-corner-preset="speech_right"]') as HTMLElement).click());
+    expect(readPreviewStyles()).toContain("20px 20px 4px 20px");
+
+    // Customize Icons tab (Cherries + All Corners)
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-tab="icons"]') as HTMLElement).click());
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-icon="cherries"]') as HTMLElement).click());
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-icon-placement="all_corners"]') as HTMLElement).click());
+    expect(readPreviewStyles()).toContain("data:image/svg+xml,");
+
+    // Customize Avatar tab (Top Center + Arch)
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-tab="avatar"]') as HTMLElement).click());
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-avatar-pos="top_center"]') as HTMLElement).click());
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-avatar-shape="arch"]') as HTMLElement).click());
+    expect(readPreviewStyles()).toContain("flex-direction: column");
+    expect(readPreviewStyles()).toContain("999px 999px 8px 8px");
+
+    // Save & Apply Box -> persists in backend and applies to user chat bubbles only!
+    fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-save="true"]') as HTMLElement).click());
+    await stack.flush();
+
+    expect(fe.openModals.size).toBe(0);
+    expect(readPreviewStyles()).toBe("");
+
+    const chatStyles = Array.from(fe.document.head.querySelectorAll("style")).map((s) => s.textContent ?? "");
+    const activeBoxCss =
+      chatStyles.find(
+        (s) =>
+          s.includes('[data-message-id][data-part="user"][data-persona-studio-persona="p-aria"]'),
+      ) ?? "";
+    expect(activeBoxCss).toContain("#7fffd4");
+    expect(activeBoxCss).toContain("20px 20px 4px 20px");
+    expect(activeBoxCss).toContain("data:image/svg+xml,");
+    expect(activeBoxCss).not.toContain('data-part="char"');
+
+    // Re-open Box Studio, switch to Gothic Velvet, and click "Copy to Custom CSS"
+    fe.withGlobals(() => (drawerRoot.querySelector('[data-ps-open-box-studio="true"]') as HTMLElement).click());
+    await stack.flush();
+    const modal2 = [...fe.openModals.values()][0]!;
+    fe.withGlobals(() => (modal2.root.querySelector('[data-ps-box-preset="gothic_velvet"]') as HTMLElement).click());
+    fe.withGlobals(() => (modal2.root.querySelector('[data-ps-box-to-css="true"]') as HTMLElement).click());
+    await stack.flush();
+
+    const rawCssArea = drawerRoot.querySelector('[data-ps-style-css="true"]') as HTMLTextAreaElement;
+    expect(rawCssArea).not.toBeNull();
+    expect(rawCssArea.value).toContain("#fda4af");
+    expect(rawCssArea.value).toContain("data:image/svg+xml,");
+
+    const reports = await stack.shutdown();
+    for (const report of reports.values()) {
+      expect(report.clean).toBe(true);
+      expect(report.leakedIntervals).toBe(0);
+      expect(report.leakedWindowListeners).toEqual([]);
+      expect(report.leakedDocumentListeners).toEqual([]);
+    }
+    expect(fe.warnings).toEqual([]);
+    expect(fe.sanitizationStrips).toEqual([]);
+  });
 });
+

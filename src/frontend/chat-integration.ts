@@ -4,6 +4,7 @@ import type {
   SpindleInputBarActionHandle,
   SpindleModalHandle,
 } from "lumiverse-spindle-types";
+import { resolveEffectivePersonaRawCss } from "../shared/box-studio";
 import {
   renderSignatureHtml,
   scopeCssToPersonaUserMessages,
@@ -132,8 +133,9 @@ export function createChatIntegration(
       const blocks: string[] = [];
       for (const [personaId, pData] of Object.entries(snapshot.store.personas)) {
         const styleCfg = pData.messageStyle;
-        if (!styleCfg.enabled || !styleCfg.css.trim()) continue;
-        const scoped = scopeCssToPersonaUserMessages(styleCfg.css, personaId, {
+        const effectiveRawCss = resolveEffectivePersonaRawCss(styleCfg);
+        if (!styleCfg.enabled || !effectiveRawCss.trim()) continue;
+        const scoped = scopeCssToPersonaUserMessages(effectiveRawCss, personaId, {
           forceImportant: styleCfg.forceImportant,
         });
         if (scoped.css) {

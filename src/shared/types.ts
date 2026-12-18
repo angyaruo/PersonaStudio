@@ -81,12 +81,95 @@ export type SignaturePosition =
   | "message_body_after"
   | "message_body_before";
 
+export type PersonaStyleMode = "custom_css" | "box_studio";
+
+export type BoxFrameStyle =
+  | "none"
+  | "solid"
+  | "double_ornate"
+  | "dashed_stitch"
+  | "neon_glow"
+  | "retro_bevel"
+  | "ribbon_accent"
+  | "lace_scallop";
+
+export type BoxShadowIntensity = "none" | "soft" | "dramatic" | "neon";
+
+export type BoxDecoIconId =
+  | "none"
+  | "candy"
+  | "skull"
+  | "cherries"
+  | "heart"
+  | "sparkle"
+  | "crown"
+  | "moon"
+  | "butterfly"
+  | "paw"
+  | "bow"
+  | "flower"
+  | "bat"
+  | "star"
+  | "music";
+
+export type BoxDecoPlacement =
+  | "top_right"
+  | "top_left"
+  | "bottom_right"
+  | "bottom_left"
+  | "top_corners"
+  | "all_corners"
+  | "watermark";
+
+export type BoxAvatarPosition = "default" | "right" | "left" | "top_center" | "hidden";
+export type BoxAvatarShape = "default" | "circle" | "rounded" | "square" | "arch";
+export type BoxAvatarRing = "none" | "frame_match" | "double_ring";
+export type BoxDialogueStyle = "normal" | "bold" | "glow" | "pill_tint";
+export type BoxPaddingSize = "compact" | "normal" | "cozy";
+
+export interface BoxBuilderConfig {
+  presetId: string;
+  bodyBgMode: "solid" | "gradient";
+  bodyBgColor: string;
+  bodyBgColor2: string;
+  bodyBgAngle: number;
+  bodyBgOpacity: number;
+  hideAvatarBg: boolean;
+  textColor: string;
+  dialogueColor: string;
+  dialogueStyle: BoxDialogueStyle;
+  italicColor: string;
+  nameColor: string;
+  cornerUniform: boolean;
+  cornerRadius: number;
+  cornerTL: number;
+  cornerTR: number;
+  cornerBR: number;
+  cornerBL: number;
+  paddingSize: BoxPaddingSize;
+  frameStyle: BoxFrameStyle;
+  frameColor: string;
+  frameAccentColor: string;
+  borderWidth: number;
+  shadowIntensity: BoxShadowIntensity;
+  decoIcon: BoxDecoIconId;
+  decoPlacement: BoxDecoPlacement;
+  decoColor: string;
+  decoSize: number;
+  decoOpacity: number;
+  avatarPosition: BoxAvatarPosition;
+  avatarShape: BoxAvatarShape;
+  avatarRing: BoxAvatarRing;
+}
+
 export interface PersonaMessageStyleConfig {
   enabled: boolean;
+  styleMode: PersonaStyleMode;
   css: string;
   forceImportant: boolean;
   signatureHtml: string;
   signaturePosition: SignaturePosition;
+  boxBuilder: BoxBuilderConfig;
 }
 
 export interface PersonaStudioData {
@@ -411,7 +494,9 @@ export type FrontendToBackendMessage =
   | {
       type: "ps:style:update";
       personaId: string;
-      patch: Partial<PersonaMessageStyleConfig>;
+      patch: Partial<Omit<PersonaMessageStyleConfig, "boxBuilder">> & {
+        boxBuilder?: Partial<BoxBuilderConfig>;
+      };
     }
   | {
       type: "ps:style:set_killswitch";
@@ -475,13 +560,52 @@ export function createDefaultExpressionConfig(): PersonaExpressionConfig {
   };
 }
 
+export function createDefaultBoxBuilderConfig(): BoxBuilderConfig {
+  return {
+    presetId: "minimal_clean",
+    bodyBgMode: "gradient",
+    bodyBgColor: "#1b192b",
+    bodyBgColor2: "#26213c",
+    bodyBgAngle: 145,
+    bodyBgOpacity: 92,
+    hideAvatarBg: false,
+    textColor: "#eceef5",
+    dialogueColor: "#c4b5fd",
+    dialogueStyle: "normal",
+    italicColor: "#aeb6cf",
+    nameColor: "#ffffff",
+    cornerUniform: true,
+    cornerRadius: 14,
+    cornerTL: 14,
+    cornerTR: 14,
+    cornerBR: 14,
+    cornerBL: 14,
+    paddingSize: "normal",
+    frameStyle: "ribbon_accent",
+    frameColor: "#8b7cf8",
+    frameAccentColor: "#a78bfa",
+    borderWidth: 1,
+    shadowIntensity: "soft",
+    decoIcon: "none",
+    decoPlacement: "top_right",
+    decoColor: "#a78bfa",
+    decoSize: 22,
+    decoOpacity: 65,
+    avatarPosition: "default",
+    avatarShape: "default",
+    avatarRing: "none",
+  };
+}
+
 export function createDefaultMessageStyleConfig(): PersonaMessageStyleConfig {
   return {
     enabled: false,
+    styleMode: "custom_css",
     css: "",
     forceImportant: true,
     signatureHtml: "",
     signaturePosition: "message_footer",
+    boxBuilder: createDefaultBoxBuilderConfig(),
   };
 }
 
@@ -550,6 +674,14 @@ export function normalizeUserStore(raw: unknown): PersonaStudioUserStore {
         messageStyle: {
           ...empty.messageStyle,
           ...(e.messageStyle && typeof e.messageStyle === "object" ? e.messageStyle : {}),
+          styleMode:
+            e.messageStyle?.styleMode === "box_studio" ? "box_studio" : empty.messageStyle.styleMode,
+          boxBuilder: {
+            ...empty.messageStyle.boxBuilder,
+            ...(e.messageStyle?.boxBuilder && typeof e.messageStyle.boxBuilder === "object"
+              ? e.messageStyle.boxBuilder
+              : {}),
+          },
         },
       };
     }

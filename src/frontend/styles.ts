@@ -55,6 +55,10 @@ export const PLUS_ICON_SVG =
 export const CHECK_ICON_SVG =
   '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>';
 
+/** Stylized framed card with sparkle for Build Your Own Box (Box Studio). */
+export const BOX_STUDIO_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="6" y="8" width="12" height="8" rx="1.5" stroke-dasharray="2 2"/><path d="M17.5 2.5l.7 1.5 1.5.7-1.5.7-.7 1.5-.7-1.5-1.5-.7 1.5-.7.7-1.5z"/></svg>';
+
 /**
  * Extension UI stylesheet — strictly scoped under `.ps-*` classes so it never
  * bleeds into Lumiverse host selectors.
@@ -605,10 +609,319 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 .ps-preview-bubble {
-  padding: 10px 12px;
-  border-radius: 10px;
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.14));
   background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.ps-preview-inner {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ps-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ps-preview-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ps-preview-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(124, 110, 246, 0.2);
+  color: #e4e0ff;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.ps-preview-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ps-preview-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ps-preview-name {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ps-preview-time {
+  font-size: 10px;
+  opacity: 0.72;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+.ps-preview-dialogue {
+  quotes: none;
+}
+
+/* Style Mode Switch & Summary Card */
+.ps-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--lumiverse-bg, rgba(12, 14, 22, 0.55));
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+}
+
+.ps-mode-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--lumiverse-text-muted, #aeb4c7);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ps-mode-btn:hover {
+  color: var(--lumiverse-text, #f0f2f8);
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.05));
+}
+
+.ps-mode-btn.ps-active {
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.24));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: var(--lumiverse-text, #ffffff);
+}
+
+.ps-box-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: var(--lumiverse-bg, rgba(12, 14, 22, 0.45));
+}
+
+.ps-swatch-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.ps-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Box Studio Modal */
+.ps-box-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--lumiverse-text, #eceef5);
+  font-family: var(--lumiverse-font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 12px;
+}
+
+.ps-box-preview-stage {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: rgba(8, 10, 18, 0.58);
+}
+
+.ps-box-subtabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ps-box-subtab {
+  appearance: none;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text-dim, #aeb4c7);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: center;
+}
+
+.ps-box-subtab:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.09));
+  color: var(--lumiverse-text, #ffffff);
+}
+
+.ps-box-subtab.ps-active {
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.24));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: #ffffff;
+}
+
+.ps-box-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 7px;
+}
+
+.ps-box-preset-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.11));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text, #eceef5);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.ps-box-preset-card:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.08));
+}
+
+.ps-box-preset-card.ps-active {
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.18));
+}
+
+.ps-box-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 8px;
+}
+
+.ps-box-color-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.03));
+}
+
+.ps-box-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ps-box-slider-row input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+}
+
+.ps-box-pill-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ps-box-pill {
+  appearance: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text-dim, #b7bdd0);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ps-box-pill.ps-active {
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.24));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: #ffffff;
+}
+
+.ps-box-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 6px;
+}
+
+.ps-box-icon-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.03));
+  color: var(--lumiverse-text-dim, #c2c8da);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.ps-box-icon-btn:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.08));
+}
+
+.ps-box-icon-btn.ps-active {
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.24));
+  color: #ffffff;
+}
+
+.ps-box-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
 }
 
 .ps-empty {

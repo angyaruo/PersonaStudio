@@ -27,10 +27,11 @@ A Lumiverse **Spindle** quality-of-life extension that gives **Personas** the fu
    - Author persona-specific regexes or import copies from your existing regex library (read-only copy; never modifies user-owned regex scripts).
    - Automatically syncs extension-owned `scope: "chat"` scripts whenever you switch personas (`PERSONA_CHANGED`, `SETTINGS_UPDATED`), switch chats (`CHAT_SWITCHED`), or edit rules, and cleans up stale scripts when switching away — requiring only `"regex_scripts"` (never `"regex_scripts_unrestricted"`).
 
-6. **Custom CSS & HTML Forum Signatures (User Messages Only)**
+6. **Custom CSS, Build Your Own Box (Box Studio) & HTML Forum Signatures (User Messages Only)**
    - Completely optional per-persona toggle + global **Emergency Kill-Switch**.
-   - Custom CSS is sanitized and automatically scoped strictly to `[data-message-id][data-part="user"][data-persona-studio-persona="<personaId>"]` with an optional `!important` override to beat global CSS / Lumithemes without bleeding into character messages or Lumiverse UI.
-   - Custom HTML "forum signatures" (`message_footer`, `message_body_after`, or `message_body_before`) support HTML-escaped placeholders (`{{persona_name}}`, `{{persona_title}}`, `{{expression}}`, `{{timestamp}}`), DOMPurify sanitization via `ctx.dom.inject()`, and a live preview inside Persona Studio.
+   - Choose between raw **Custom CSS Override** or the visual **Box Studio** builder with **10 pre-built message body themes** (*Sweet Candy*, *Gothic Velvet*, *Cherry Pop*, *Starlit Velvet*, *Neon Terminal*, *Parchment Letter*, *Y2K Pixel*, *Royal Crest*, *Frosted Crystal*, *Clean Accent*), custom body/text/dialogue/narration colors & emphasis, per-corner radius ratios, 8 frame styles, 15 vector decorative icons (candy, skulls, cherries, hearts, sparkles, crowns, moons, butterflies, etc.), avatar position/shape/rings, live preview, and one-click **Copy to Custom CSS**.
+   - All styles (Box Studio and Custom CSS) are sanitized and scoped strictly to `[data-message-id][data-part="user"][data-persona-studio-persona="<personaId>"]` with an optional `!important` override to beat global CSS / Lumithemes without bleeding into character messages or Lumiverse UI.
+   - Custom HTML "forum signatures" (`message_footer`, `message_body_after`, or `message_body_before`) support HTML-escaped placeholders (`{{persona_name}}`, `{{persona_title}}`, `{{expression}}`, `{{timestamp}}`), DOMPurify sanitization via `ctx.dom.inject()`, and live preview inside Persona Studio and Box Studio.
 
 ## Permissions (`spindle.json`)
 
@@ -56,7 +57,7 @@ Persona Studio natively implements LumiAgent's Shared RPC Pool **Phone Line** pr
 
 | Phone Line Surface | Capabilities |
 | --- | --- |
-| `persona_studio.styles` | Inspect/edit per-persona scoped user-message CSS (`enabled`, `forceImportant`, `css`, `signatureHtml`, `signaturePosition`) |
+| `persona_studio.styles` | Inspect/edit per-persona Box Studio presets/builder (`styleMode`, `boxPreset`, `boxBuilder`), scoped user-message CSS (`enabled`, `forceImportant`, `css`), and HTML signatures (`signatureHtml`, `signaturePosition`) |
 | `persona_studio.regexes` | Create, update, toggle, grep, and delete persona-attached regex rules (native host scripts stay read-only/isolated) |
 | `persona_studio.addon_folders` | Create/delete folders, update `assignedAddonKeys` or bucket `assignments`, and trigger `auto_group` |
 | `persona_studio.expressions` | Tune `mode` (`manual`/`sidecar`/`council`), `displayMode`, `sidecarConnectionId`/`sidecarModel`, `fallbackLabel`, and sprite labels |
