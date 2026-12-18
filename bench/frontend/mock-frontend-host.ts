@@ -497,9 +497,20 @@ export function createSpindleFrontendBench(options: SpindleFrontendBenchOptions)
     "Node",
     "Event",
     "CustomEvent",
+    "MutationObserver",
     "setInterval",
     "clearInterval",
   ] as const;
+
+  const NativeMutationObserver = (win as unknown as { MutationObserver: typeof MutationObserver }).MutationObserver;
+  class BenchMutationObserver extends NativeMutationObserver {
+    constructor(callback: MutationCallback) {
+      super((records, obs) => {
+        if (!isContextActive) return;
+        withGlobals(() => callback(records, obs));
+      });
+    }
+  }
 
   function pushGlobals() {
     const prev = new Map<string, PropertyDescriptor | undefined>();
@@ -515,6 +526,7 @@ export function createSpindleFrontendBench(options: SpindleFrontendBenchOptions)
       Node: (win as unknown as { Node: unknown }).Node,
       Event: (win as unknown as { Event: unknown }).Event,
       CustomEvent: (win as unknown as { CustomEvent: unknown }).CustomEvent,
+      MutationObserver: BenchMutationObserver,
       setInterval: (...args: Parameters<typeof setInterval>) => {
         const id = origGlobalSetInterval(...args);
         if (extensionExecDepth > 0) activeIntervals.add(id);

@@ -1,8 +1,59 @@
 export const STUDIO_ICON_SVG =
-  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/><path d="M18 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1 1-2z"/></svg>';
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="8" r="4"/><path d="M3.5 20c1.4-3.8 4.4-5.5 7.5-5.5s6.1 1.7 7.5 5.5"/><path d="M18.5 3.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8.8-1.7z"/></svg>';
 
+/** Stack of images icon for Persona Gallery. */
+export const GALLERY_STACK_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="15" height="13" rx="2"/><path d="M6 12l4-3.5 3.5 3 2.5-2 5 4.5"/><circle cx="10.5" cy="7.5" r="1.1"/><path d="M3 8v10a2 2 0 0 0 2 2h12"/></svg>';
+
+/** Portrait frame / alternate avatar switcher icon. */
+export const AVATAR_SWAP_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="3.2"/><path d="M6.5 18.2c1.2-2.4 3.2-3.7 5.5-3.7s4.3 1.3 5.5 3.7"/><circle cx="12" cy="12" r="9"/></svg>';
+
+/** Sleek face icon for composer expression picker & expressions tab. */
 export const EXPRESSION_ICON_SVG =
-  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/><path d="M8.5 14.5c1 1.5 2.2 2 3.5 2s2.5-.5 3.5-2"/></svg>';
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/><path d="M8.5 14.5c1 1.6 2.2 2.2 3.5 2.2s2.5-.6 3.5-2.2"/></svg>';
+
+export const FOLDER_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2.2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>';
+
+export const FOLDER_PLUS_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2.2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/><path d="M12 11v5"/><path d="M9.5 13.5h5"/></svg>';
+
+export const CHEVRON_RIGHT_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+
+export const REGEX_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M17 4v8"/><path d="M13.5 6l7 4"/><path d="M20.5 6l-7 4"/><circle cx="7" cy="17" r="2.2"/><path d="M4 10l3-6"/><path d="M12 20l2-4"/></svg>';
+
+export const STYLE_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H13a1.5 1.5 0 0 1 0-3h3a5 5 0 0 0 5-5c0-2.8-3.6-5-9-5z"/><circle cx="8" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="11.5" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor" stroke="none"/></svg>';
+
+export const WAND_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l5 5L8 21l-5-5L15 4z"/><path d="M12.5 6.5l5 5"/><path d="M5 3v3"/><path d="M3.5 4.5h3"/><path d="M19 15v3"/><path d="M17.5 16.5h3"/></svg>';
+
+export const UPLOAD_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 20h16"/></svg>';
+
+export const STAR_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>';
+
+export const STAR_FILLED_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.8 1-6.1-4.4-4.3 6.1-.9L12 3z"/></svg>';
+
+export const TRASH_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M7 7l1 13h8l1-13"/></svg>';
+
+export const POWER_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>';
+
+export const SYNC_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/></svg>';
+
+export const PLUS_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
+
+export const CHECK_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>';
 
 /**
  * Extension UI stylesheet — strictly scoped under `.ps-*` classes so it never
@@ -21,6 +72,14 @@ export const PERSONA_STUDIO_CSS = `
   box-sizing: border-box;
 }
 
+.ps-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
 .ps-header {
   display: flex;
   align-items: center;
@@ -30,22 +89,25 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 .ps-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   margin: 0;
-  color: var(--lumiverse-text-strong, #f7f8fc);
+  color: var(--lumiverse-text-strong, var(--lumiverse-text, #f7f8fc));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .ps-subtitle {
   font-size: 11px;
-  color: var(--lumiverse-text-muted, #9aa0b4);
+  color: var(--lumiverse-text-muted, var(--lumiverse-text-dim, #9aa0b4));
   margin: 0;
 }
 
 .ps-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -55,9 +117,10 @@ export const PERSONA_STUDIO_CSS = `
   gap: 6px;
 }
 
+/* Sleek icon-led studio drawer tab bar */
 .ps-tabs {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
   border-bottom: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
   padding-bottom: 8px;
@@ -65,48 +128,65 @@ export const PERSONA_STUDIO_CSS = `
 
 .ps-tab-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
   border: 1px solid transparent;
-  background: var(--lumiverse-surface-2, rgba(255, 255, 255, 0.05));
-  color: var(--lumiverse-text-muted, #aeb4c7);
-  padding: 5px 10px;
-  border-radius: 6px;
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text-dim, #aeb4c7);
+  padding: 0 6px;
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .ps-tab-btn:hover {
-  background: var(--lumiverse-surface-3, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.08));
   color: var(--lumiverse-text, #f0f2f8);
 }
 
 .ps-tab-btn.ps-active {
-  background: var(--lumiverse-accent-soft, rgba(124, 110, 246, 0.22));
-  border-color: var(--lumiverse-accent, #7c6ef6);
-  color: var(--lumiverse-text-strong, #ffffff);
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.2));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: var(--lumiverse-primary, #d7d1ff);
 }
 
 .ps-btn {
   appearance: none;
-  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.14));
-  background: var(--lumiverse-surface-2, rgba(255, 255, 255, 0.07));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.05));
   color: var(--lumiverse-text, #eceef5);
   padding: 5px 10px;
-  border-radius: 6px;
+  border-radius: 7px;
   cursor: pointer;
   font-size: 12px;
   font-weight: 500;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .ps-btn:hover {
-  background: var(--lumiverse-surface-3, rgba(255, 255, 255, 0.14));
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.11));
+}
+
+.ps-btn-icon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
 }
 
 .ps-btn-primary {
-  background: var(--lumiverse-accent, #7c6ef6);
-  border-color: var(--lumiverse-accent, #7c6ef6);
-  color: #ffffff;
+  background: var(--lumiverse-primary, #7c6ef6);
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: var(--lumiverse-primary-contrast, #ffffff);
 }
 
 .ps-btn-primary:hover {
@@ -114,8 +194,8 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 .ps-btn-danger {
-  background: rgba(235, 77, 92, 0.16);
-  border-color: rgba(235, 77, 92, 0.45);
+  background: rgba(235, 77, 92, 0.14);
+  border-color: rgba(235, 77, 92, 0.4);
   color: #ff9ba4;
 }
 
@@ -127,10 +207,10 @@ export const PERSONA_STUDIO_CSS = `
 .ps-input,
 .ps-select,
 .ps-textarea {
-  background: var(--lumiverse-input-bg, rgba(14, 16, 24, 0.65));
+  background: var(--lumiverse-input-bg, var(--lumiverse-bg, rgba(14, 16, 24, 0.65)));
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.14));
   color: var(--lumiverse-text, #eceef5);
-  border-radius: 6px;
+  border-radius: 7px;
   padding: 6px 8px;
   font-size: 12px;
   font-family: inherit;
@@ -145,9 +225,9 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 .ps-card {
-  background: var(--lumiverse-surface, rgba(255, 255, 255, 0.035));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.035));
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.09));
-  border-radius: 8px;
+  border-radius: 9px;
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -156,12 +236,12 @@ export const PERSONA_STUDIO_CSS = `
 
 .ps-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 8px;
 }
 
 .ps-thumb-card {
-  background: var(--lumiverse-surface-2, rgba(255, 255, 255, 0.04));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
   border-radius: 8px;
   padding: 6px;
@@ -171,8 +251,8 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 .ps-thumb-card.ps-selected {
-  border-color: var(--lumiverse-accent, #7c6ef6);
-  box-shadow: 0 0 0 1px var(--lumiverse-accent, #7c6ef6);
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  box-shadow: 0 0 0 1px var(--lumiverse-primary, #7c6ef6);
 }
 
 .ps-thumb-img {
@@ -187,18 +267,18 @@ export const PERSONA_STUDIO_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
   font-size: 11px;
-  background: rgba(124, 110, 246, 0.2);
-  color: #d6d0ff;
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.2));
+  color: var(--lumiverse-primary, #d6d0ff);
 }
 
 .ps-banner-warn {
   background: rgba(240, 173, 78, 0.14);
   border: 1px solid rgba(240, 173, 78, 0.4);
   color: #ffdca8;
-  border-radius: 6px;
+  border-radius: 7px;
   padding: 8px 10px;
   font-size: 12px;
 }
@@ -207,62 +287,295 @@ export const PERSONA_STUDIO_CSS = `
   background: rgba(235, 77, 92, 0.16);
   border: 1px solid rgba(235, 77, 92, 0.45);
   color: #ffb0b8;
-  border-radius: 6px;
+  border-radius: 7px;
   padding: 8px 10px;
   font-size: 12px;
 }
 
-.ps-folder-header {
+/* Native-matching composer expression icon button (mirrors InputArea .attachBtn) */
+.ps-composer-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--lcs-radius, 14px);
+  background: transparent;
+  color: var(--lumiverse-text-dim, rgba(230, 230, 240, 0.55));
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.ps-composer-btn:hover {
+  color: var(--lumiverse-text, rgba(230, 230, 240, 0.92));
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.06));
+}
+
+.ps-composer-btn.ps-has-queue {
+  color: var(--lumiverse-primary, #8c82ff);
+  background: var(--lumiverse-primary-010, rgba(140, 130, 255, 0.14));
+}
+
+.ps-composer-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1.5px solid var(--lumiverse-primary, #8c82ff);
+}
+
+.ps-composer-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--lumiverse-primary, #8c82ff);
+  box-shadow: 0 0 0 2px var(--lumiverse-bg, #14141d);
+}
+
+/* Compact 3x2 SVG icon pad for PersonaEditor topRow (keeps Name & Title full width!) */
+.ps-editor-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 26px);
+  grid-auto-rows: 26px;
+  gap: 4px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-items: center;
+}
+
+.ps-editor-icon-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-bg, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text-muted, var(--lumiverse-text-dim, #aeb4c7));
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.ps-editor-icon-btn:hover {
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.18));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: var(--lumiverse-text, #ffffff);
+}
+
+.ps-editor-icon-btn.ps-primary-icon {
+  color: var(--lumiverse-primary, #a59bff);
+  border-color: var(--lumiverse-primary-020, rgba(124, 110, 246, 0.35));
+}
+
+/* Native Connection-Folder / Prompt-Category Accordion Styles */
+.ps-folder-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ps-folder-header-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 4px;
+}
+
+.ps-folder-accordion-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
   gap: 6px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.05);
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.08));
+  background: var(--lumiverse-fill-medium, rgba(0, 0, 0, 0.2));
+  color: var(--lumiverse-text-muted, #aeb4c7);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.ps-folder-accordion-btn:hover {
+  background: var(--lumiverse-fill-strong, rgba(255, 255, 255, 0.07));
+}
+
+.ps-folder-chevron {
+  display: inline-flex;
+  align-items: center;
+  color: var(--lumiverse-text-dim, #8d93a8);
+  transition: transform 0.15s ease;
+  flex-shrink: 0;
+}
+
+.ps-folder-chevron-open {
+  transform: rotate(90deg);
+}
+
+.ps-folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.45px;
+  color: var(--lumiverse-text-muted, #bfc4d6);
+  flex: 1;
+  min-width: 0;
+}
+
+.ps-folder-count {
+  font-size: 10px;
+  color: var(--lumiverse-text-dim, #8d93a8);
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.06));
+  border-radius: 999px;
+  padding: 1px 6px;
+  line-height: 1.5;
+  flex-shrink: 0;
 }
 
 .ps-folder-dot {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
   display: inline-block;
   flex-shrink: 0;
 }
 
-.ps-composer-pill {
+/* Native Add-Ons Library Modal Folder Bar */
+.ps-native-folder-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.08));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.025));
+}
+
+.ps-native-folder-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.ps-folder-chip {
+  appearance: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border-radius: 999px;
-  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.14));
-  background: var(--lumiverse-surface-2, rgba(255, 255, 255, 0.06));
-  color: var(--lumiverse-text, #eceef5);
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text-muted, #aeb4c7);
   font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ps-folder-chip:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.09));
+  color: var(--lumiverse-text, #f0f2f8);
+}
+
+.ps-folder-chip.ps-active {
+  background: var(--lumiverse-primary-010, rgba(124, 110, 246, 0.22));
+  border-color: var(--lumiverse-primary, #7c6ef6);
+  color: var(--lumiverse-text, #ffffff);
+}
+
+.ps-native-card-folder-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 4px;
+  margin-top: 2px;
+  border-top: 1px dashed var(--lumiverse-border, rgba(255, 255, 255, 0.07));
+}
+
+.ps-native-folder-select {
+  background: var(--lumiverse-bg, rgba(14, 16, 24, 0.7));
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  color: var(--lumiverse-text-muted, #cfd4e4);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-family: inherit;
   cursor: pointer;
 }
 
-.ps-composer-pill.ps-has-queue {
-  border-color: var(--lumiverse-accent, #7c6ef6);
-  background: rgba(124, 110, 246, 0.22);
-}
-
-.ps-composer-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  object-fit: cover;
-}
-
-.ps-editor-pills {
-  display: inline-flex;
+/* Input Box Persona Add-Ons Popover Folder Accordion Header */
+.ps-popover-folder-row {
+  display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
-  margin-left: 6px;
+  margin-top: 4px;
 }
 
+.ps-popover-folder-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 7px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--lumiverse-text-muted, #aeb4c7);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.ps-popover-folder-btn:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.08));
+  border-color: var(--lumiverse-border, rgba(255, 255, 255, 0.08));
+}
+
+.ps-popover-folder-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.08));
+  background: transparent;
+  color: var(--lumiverse-text-dim, #8d93a8);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ps-popover-folder-toggle:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.09));
+  color: var(--lumiverse-primary, #a59bff);
+}
+
+.ps-popover-folder-toggle.ps-on {
+  color: var(--lumiverse-primary, #a59bff);
+  border-color: var(--lumiverse-primary-020, rgba(124, 110, 246, 0.4));
+}
+
+/* Floating Sprite Portrait */
 .ps-portrait {
   display: flex;
   flex-direction: column;
@@ -295,7 +608,7 @@ export const PERSONA_STUDIO_CSS = `
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.14));
-  background: var(--lumiverse-surface-2, rgba(255, 255, 255, 0.04));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
 }
 
 .ps-empty {

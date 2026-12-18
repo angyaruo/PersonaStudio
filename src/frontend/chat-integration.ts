@@ -22,9 +22,17 @@ import {
   registerHostDomDecorator,
   registerHostIntent,
   resolvePersonaIdFromPreviewDetail,
+  svgIcon,
   uint8ArrayToDataUrl,
 } from "./helpers";
-import { EXPRESSION_ICON_SVG } from "./styles";
+import {
+  AVATAR_SWAP_ICON_SVG,
+  EXPRESSION_ICON_SVG,
+  GALLERY_STACK_ICON_SVG,
+  STAR_FILLED_ICON_SVG,
+  STAR_ICON_SVG,
+  UPLOAD_ICON_SVG,
+} from "./styles";
 
 export type StudioTabId =
   | "gallery"
@@ -38,6 +46,7 @@ export interface ChatIntegrationCallbacks {
   getSnapshot: () => PersonaStudioSnapshot | null;
   send: (msg: FrontendToBackendMessage) => void;
   openStudio: (personaId: string, tab: StudioTabId) => void;
+  onComposerMounted?: (anchorOrRoot: Element | null) => void;
 }
 
 export interface ChatIntegrationController {
@@ -71,9 +80,14 @@ export function createChatIntegration(
 ): ChatIntegrationController {
   const disposers: Array<() => void> = [];
   const headerRoots = new Set<HTMLElement>();
+  const headerSignatures = new WeakMap<HTMLElement, string>();
   const signatureRoots = new Map<HTMLElement, SignaturePosition>();
+  const signatureFingerprints = new WeakMap<HTMLElement, string>();
   const signatureInjectedByRoot = new Map<HTMLElement, Element>();
   const composerRoots = new Set<HTMLElement>();
+  const composerButtonByRoot = new WeakMap<HTMLElement, HTMLButtonElement>();
+  const composerSignatures = new WeakMap<HTMLElement, string>();
+  let lastCustomCssString = "";
 
   let removeCustomCssStyle: (() => void) | null = null;
   let floatPortrait: SpindleFloatWidgetHandle | null = null;
@@ -113,26 +127,31 @@ export function createChatIntegration(
   // 1. Dynamic Scoped User-Message Custom CSS
   // -------------------------------------------------------------------------
   function syncCustomCss(snapshot: PersonaStudioSnapshot | null): void {
+    let nextCss = "";
+    if (snapshot && !snapshot.store.globalStyleKillSwitch) {
+      const blocks: string[] = [];
+      for (const [personaId, pData] of Object.entries(snapshot.store.personas)) {
+        const styleCfg = pData.messageStyle;
+        if (!styleCfg.enabled || !styleCfg.css.trim()) continue;
+        const scoped = scopeCssToPersonaUserMessages(styleCfg.css, personaId, {
+          forceImportant: styleCfg.forceImportant,
+        });
+        if (scoped.css) {
+          blocks.push(scoped.css);
+        }
+      }
+      nextCss = blocks.join("\n");
+    }
+
+    if (nextCss === lastCustomCssString) return;
+    lastCustomCssString = nextCss;
+
     if (removeCustomCssStyle) {
       removeCustomCssStyle();
       removeCustomCssStyle = null;
     }
-    if (!snapshot || snapshot.store.globalStyleKillSwitch) return;
-
-    const blocks: string[] = [];
-    for (const [personaId, pData] of Object.entries(snapshot.store.personas)) {
-      const styleCfg = pData.messageStyle;
-      if (!styleCfg.enabled || !styleCfg.css.trim()) continue;
-      const scoped = scopeCssToPersonaUserMessages(styleCfg.css, personaId, {
-        forceImportant: styleCfg.forceImportant,
-      });
-      if (scoped.css) {
-        blocks.push(scoped.css);
-      }
-    }
-
-    if (blocks.length > 0) {
-      removeCustomCssStyle = ctx.dom.addStyle(blocks.join("\n"));
+    if (nextCss) {
+      removeCustomCssStyle = ctx.dom.addStyle(nextCss);
     }
   }
 
@@ -194,16 +213,30 @@ export function createChatIntegration(
     const info = resolveMessagePersonaContext(bubble, snapshot);
     if (!info) return;
 
+    const pData = info.personaId && snapshot ? snapshot.store.personas[info.personaId] : undefined;
+    const showBadge =
+      Boolean(info.expressionLabel)
+      && Boolean(pData)
+      && pData?.expressionConfig.displayMode !== "portrait_only";
+    const targetSrc = info.avatarImageId ? imageUrlFromId(info.avatarImageId) : null;
+
+    const nextSig = `${info.personaId ?? ""}|${targetSrc ?? ""}|${showBadge ? info.expressionLabel : ""}`;
+    if (headerSignatures.get(root) === nextSig) {
+      return;
+    }
+    headerSignatures.set(root, nextSig);
+
     if (info.personaId) {
-      bubble.setAttribute("data-persona-studio-persona", info.personaId);
-    } else {
+      if (bubble.getAttribute("data-persona-studio-persona") !== info.personaId) {
+        bubble.setAttribute("data-persona-studio-persona", info.personaId);
+      }
+    } else if (bubble.hasAttribute("data-persona-studio-persona")) {
       bubble.removeAttribute("data-persona-studio-persona");
     }
 
     // Swap main avatar <img> and blurred background <img> (works with both plain classes and
     // Lumiverse's Vite CSS-Module hashed classes like `_avatar_abc12_4` / `_avatarBgImg_def34_9`),
     // while strictly excluding any <img> inside the message text body or extension slots.
-    const targetSrc = info.avatarImageId ? imageUrlFromId(info.avatarImageId) : null;
     for (const img of Array.from(bubble.querySelectorAll("img"))) {
       if (
         img.closest("[data-spindle-ext]")
@@ -238,10 +271,13 @@ export function createChatIntegration(
     }
 
     // Optional tiny expression label indicator on the user message when expression is stamped
-    root.innerHTML = "";
-    if (info.expressionLabel && snapshot) {
-      const pData = info.personaId ? snapshot.store.personas[info.personaId] : undefined;
-      if (pData && pData.expressionConfig.displayMode !== "portrait_only") {
+    if (showBadge && info.expressionLabel) {
+      const existingBadge = root.querySelector("[data-ps-msg-expression]") as HTMLElement | null;
+      if (existingBadge) {
+        existingBadge.textContent = info.expressionLabel;
+        existingBadge.setAttribute("data-ps-msg-expression", info.expressionLabel);
+      } else {
+        root.innerHTML = "";
         root.appendChild(
           el("span", {
             className: "ps-badge",
@@ -250,6 +286,8 @@ export function createChatIntegration(
           }),
         );
       }
+    } else if (root.childNodes.length > 0) {
+      root.innerHTML = "";
     }
   }
 
@@ -258,50 +296,59 @@ export function createChatIntegration(
     mount: SignaturePosition,
     snapshot: PersonaStudioSnapshot | null,
   ): void {
+    const bubble = root.closest("[data-message-id]");
+    if (!bubble || bubble.getAttribute("data-part") !== "user") return;
+
+    let rendered = "";
+    let personaIdForSlot = "";
+    if (snapshot && !snapshot.store.globalStyleKillSwitch) {
+      const info = resolveMessagePersonaContext(bubble, snapshot);
+      if (info?.personaId) {
+        const pData = snapshot.store.personas[info.personaId];
+        const styleCfg = pData?.messageStyle;
+        if (
+          styleCfg
+          && styleCfg.enabled
+          && styleCfg.signaturePosition === mount
+          && styleCfg.signatureHtml.trim()
+        ) {
+          rendered = renderSignatureHtml(styleCfg.signatureHtml, {
+            personaName: info.persona?.name ?? "User",
+            personaTitle: info.persona?.title ?? "",
+            expression: info.expressionLabel ?? "",
+            timestamp: "",
+          }).trim();
+          personaIdForSlot = info.personaId;
+        }
+      }
+    }
+
+    const nextSig = `${personaIdForSlot}|${rendered}`;
+    if (signatureFingerprints.get(root) === nextSig) {
+      return;
+    }
+    signatureFingerprints.set(root, nextSig);
+
     const prevInjected = signatureInjectedByRoot.get(root);
     if (prevInjected) {
       ctx.dom.uninject(prevInjected);
       signatureInjectedByRoot.delete(root);
     }
 
-    const bubble = root.closest("[data-message-id]");
-    if (!bubble || bubble.getAttribute("data-part") !== "user") return;
-    if (!snapshot || snapshot.store.globalStyleKillSwitch) return;
-
-    const info = resolveMessagePersonaContext(bubble, snapshot);
-    if (!info?.personaId) return;
-    const pData = snapshot.store.personas[info.personaId];
-    const styleCfg = pData?.messageStyle;
-    if (
-      !styleCfg
-      || !styleCfg.enabled
-      || styleCfg.signaturePosition !== mount
-      || !styleCfg.signatureHtml.trim()
-    ) {
-      return;
-    }
-
-    const rendered = renderSignatureHtml(styleCfg.signatureHtml, {
-      personaName: info.persona?.name ?? "User",
-      personaTitle: info.persona?.title ?? "",
-      expression: info.expressionLabel ?? "",
-      timestamp: "",
-    });
-    if (!rendered.trim()) return;
+    if (!rendered || !personaIdForSlot) return;
 
     const wrapper = ctx.dom.inject(
       root,
-      `<div class="ps-sig-slot" data-ps-signature-persona="${info.personaId}">${rendered}</div>`,
+      `<div class="ps-sig-slot" data-ps-signature-persona="${personaIdForSlot}">${rendered}</div>`,
       "beforeend",
     );
     signatureInjectedByRoot.set(root, wrapper);
   }
 
   // -------------------------------------------------------------------------
-  // 3. Composer Expression & Avatar Picker Button (`chat_input_tools_left`)
+  // 3. Composer Expression & Avatar Picker Icon Button (`chat_input_tools_left`)
   // -------------------------------------------------------------------------
   function renderComposerButton(root: HTMLElement, snapshot: PersonaStudioSnapshot | null): void {
-    root.innerHTML = "";
     const chatId = getActiveChatId(ctx, snapshot);
     const personaId = snapshot?.activePersonaId ?? null;
     const pData = personaId && snapshot ? snapshot.store.personas[personaId] : undefined;
@@ -316,34 +363,64 @@ export function createChatIntegration(
         : null;
 
     const displayExpr = queuedExpr ?? activeExpr;
-    const pillText = queuedLabel
-      ? `Next: ${queuedLabel}`
-      : activeExpr
-        ? activeExpr.label
-        : "Persona";
+    const nextSig = `${queuedLabel ?? ""}|${displayExpr?.imageId ?? ""}|${displayExpr?.label ?? ""}`;
 
-    const btn = el(
-      "button",
-      {
-        className: queuedLabel ? "ps-composer-pill ps-has-queue" : "ps-composer-pill",
+    // Keep the exact same <button> DOM element alive across Lumiverse MutationObserver
+    // `update()` ticks so desktop mouse clicks (mousedown -> mouseup -> click) are NEVER dropped!
+    let btn = composerButtonByRoot.get(root);
+    if (!btn || !root.contains(btn)) {
+      root.innerHTML = "";
+      btn = el("button", {
+        className: "ps-composer-btn",
         attrs: {
           type: "button",
           "data-ps-composer-btn": "true",
-          title: "Pick next persona expression or alternate avatar",
+          "aria-label": "Persona Expression & Avatar",
         },
-        onClick: () => openQuickComposerModal(),
-      },
-      [
-        displayExpr
-          ? el("img", {
-              className: "ps-composer-thumb",
-              attrs: { src: imageUrlFromId(displayExpr.imageId), alt: displayExpr.label },
-            })
-          : null,
-        el("span", { text: pillText }),
-      ],
-    );
-    root.appendChild(btn);
+        onClick: (ev) => {
+          ev.stopPropagation();
+          openQuickComposerModal();
+        },
+      });
+      root.appendChild(btn);
+      composerButtonByRoot.set(root, btn);
+      composerSignatures.delete(root);
+    }
+
+    if (composerSignatures.get(root) === nextSig) {
+      return;
+    }
+    composerSignatures.set(root, nextSig);
+
+    btn.className = queuedLabel ? "ps-composer-btn ps-has-queue" : "ps-composer-btn";
+    const tooltip = queuedLabel
+      ? `Next expression: ${queuedLabel}`
+      : activeExpr
+        ? `Persona expression: ${activeExpr.label}`
+        : "Persona expression & avatar";
+    btn.setAttribute("title", tooltip);
+    btn.setAttribute("aria-label", tooltip);
+    if (queuedLabel) {
+      btn.setAttribute("data-ps-queued-expression", queuedLabel);
+    } else {
+      btn.removeAttribute("data-ps-queued-expression");
+    }
+
+    btn.innerHTML = "";
+    if (displayExpr && queuedLabel) {
+      btn.appendChild(
+        el("img", {
+          className: "ps-composer-thumb",
+          attrs: { src: imageUrlFromId(displayExpr.imageId), alt: displayExpr.label },
+        }),
+      );
+      btn.appendChild(el("span", { className: "ps-composer-dot" }));
+    } else {
+      btn.appendChild(svgIcon(EXPRESSION_ICON_SVG));
+      if (queuedLabel) {
+        btn.appendChild(el("span", { className: "ps-composer-dot" }));
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -469,22 +546,28 @@ export function createChatIntegration(
     wrap.appendChild(
       el("div", { className: "ps-header" }, [
         el("div", { className: "ps-col" }, [
-          el("h3", { className: "ps-title", text: `${persona?.name ?? "Persona"} — Gallery & Avatars` }),
+          el("h3", { className: "ps-title" }, [
+            svgIcon(GALLERY_STACK_ICON_SVG),
+            el("span", { text: persona?.name ?? "Persona" }),
+          ]),
           el("p", {
             className: "ps-subtitle",
-            text: activeAlt ? `Active avatar: ${activeAlt.label}` : "Active avatar: Base Persona Avatar",
+            text: activeAlt ? `Active avatar: ${activeAlt.label}` : "Base Persona Avatar",
           }),
         ]),
         el("div", { className: "ps-row" }, [
-          el("button", {
-            className: "ps-btn ps-btn-sm",
-            text: "Open Persona Studio",
-            attrs: { type: "button" },
-            onClick: () => {
-              closeActiveModal();
-              callbacks.openStudio(personaId, "gallery");
+          el(
+            "button",
+            {
+              className: "ps-btn ps-btn-sm",
+              attrs: { type: "button", title: "Open Persona Studio" },
+              onClick: () => {
+                closeActiveModal();
+                callbacks.openStudio(personaId, "gallery");
+              },
             },
-          }),
+            [svgIcon(AVATAR_SWAP_ICON_SVG), el("span", { text: "Studio" })],
+          ),
         ]),
       ]),
     );
@@ -492,25 +575,35 @@ export function createChatIntegration(
     // Quick Alternate Avatar switcher (direct in-chat switching without creating add-ons!)
     const altSection = el("div", { className: "ps-card" }, [
       el("div", { className: "ps-header" }, [
-        el("strong", { text: "Switch Avatar In-Chat" }),
+        el("strong", { className: "ps-title" }, [
+          svgIcon(AVATAR_SWAP_ICON_SVG),
+          el("span", { text: "Avatars" }),
+        ]),
         canUpload
-          ? el("button", {
-              className: "ps-btn ps-btn-sm ps-btn-primary",
-              text: "+ Upload Alt Avatar",
-              attrs: { type: "button", "data-ps-modal-upload-avatar": "true" },
-              onClick: async () => {
-                const picked = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: false });
-                if (picked.length === 0) return;
-                const file = picked[0];
-                callbacks.send({
-                  type: "ps:avatar:upload",
-                  personaId,
-                  dataUrl: uint8ArrayToDataUrl(file.bytes, file.mimeType),
-                  filename: file.name,
-                  activateInChatId: chatId,
-                });
+          ? el(
+              "button",
+              {
+                className: "ps-btn ps-btn-sm ps-btn-primary",
+                attrs: {
+                  type: "button",
+                  title: "Upload Alternate Avatar",
+                  "data-ps-modal-upload-avatar": "true",
+                },
+                onClick: async () => {
+                  const picked = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: false });
+                  if (picked.length === 0) return;
+                  const file = picked[0];
+                  callbacks.send({
+                    type: "ps:avatar:upload",
+                    personaId,
+                    dataUrl: uint8ArrayToDataUrl(file.bytes, file.mimeType),
+                    filename: file.name,
+                    activateInChatId: chatId,
+                  });
+                },
               },
-            })
+              [svgIcon(UPLOAD_ICON_SVG), el("span", { text: "Upload" })],
+            )
           : el("span", { className: "ps-subtitle", text: 'Grant "images" to upload' }),
       ]),
     ]);
@@ -608,25 +701,35 @@ export function createChatIntegration(
     // Dedicated Persona Image Gallery
     const gallerySection = el("div", { className: "ps-card" }, [
       el("div", { className: "ps-header" }, [
-        el("strong", { text: `Persona Gallery (${pData?.gallery.length ?? 0})` }),
+        el("strong", { className: "ps-title" }, [
+          svgIcon(GALLERY_STACK_ICON_SVG),
+          el("span", { text: `Gallery (${pData?.gallery.length ?? 0})` }),
+        ]),
         canUpload
-          ? el("button", {
-              className: "ps-btn ps-btn-sm ps-btn-primary",
-              text: "+ Add Images",
-              attrs: { type: "button", "data-ps-modal-upload-gallery": "true" },
-              onClick: async () => {
-                const picked = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
-                if (picked.length === 0) return;
-                callbacks.send({
-                  type: "ps:gallery:upload",
-                  personaId,
-                  items: picked.map((f) => ({
-                    dataUrl: uint8ArrayToDataUrl(f.bytes, f.mimeType),
-                    filename: f.name,
-                  })),
-                });
+          ? el(
+              "button",
+              {
+                className: "ps-btn ps-btn-sm ps-btn-primary",
+                attrs: {
+                  type: "button",
+                  title: "Add Gallery Images",
+                  "data-ps-modal-upload-gallery": "true",
+                },
+                onClick: async () => {
+                  const picked = await ctx.uploads.pickFile({ accept: ["image/*"], multiple: true });
+                  if (picked.length === 0) return;
+                  callbacks.send({
+                    type: "ps:gallery:upload",
+                    personaId,
+                    items: picked.map((f) => ({
+                      dataUrl: uint8ArrayToDataUrl(f.bytes, f.mimeType),
+                      filename: f.name,
+                    })),
+                  });
+                },
               },
-            })
+              [svgIcon(UPLOAD_ICON_SVG), el("span", { text: "Add" })],
+            )
           : null,
       ]),
     ]);
@@ -655,7 +758,7 @@ export function createChatIntegration(
             el("strong", { text: item.title }),
             el("button", {
               className: "ps-btn ps-btn-sm",
-              text: "Close Preview",
+              text: "Close",
               attrs: { type: "button" },
               onClick: () => {
                 selectedGalleryId = null;
@@ -675,7 +778,7 @@ export function createChatIntegration(
             captionInput,
             el("button", {
               className: "ps-btn ps-btn-sm ps-btn-primary",
-              text: "Save Info",
+              text: "Save",
               attrs: { type: "button" },
               onClick: () => {
                 callbacks.send({
@@ -713,32 +816,47 @@ export function createChatIntegration(
             el("span", { text: item.title }),
             item.caption ? el("span", { className: "ps-subtitle", text: item.caption }) : null,
             el("div", { className: "ps-row" }, [
-              el("button", {
-                className: "ps-btn ps-btn-sm",
-                text: "Use Avatar",
-                attrs: { type: "button", "data-ps-promote-avatar": item.id },
-                onClick: () => {
-                  callbacks.send({
-                    type: "ps:gallery:promote_to_avatar",
-                    personaId,
-                    itemId: item.id,
-                    activateInChatId: chatId,
-                  });
+              el(
+                "button",
+                {
+                  className: "ps-btn ps-btn-icon",
+                  attrs: {
+                    type: "button",
+                    title: "Use as Chat Avatar",
+                    "aria-label": "Use as Chat Avatar",
+                    "data-ps-promote-avatar": item.id,
+                  },
+                  onClick: () => {
+                    callbacks.send({
+                      type: "ps:gallery:promote_to_avatar",
+                      personaId,
+                      itemId: item.id,
+                      activateInChatId: chatId,
+                    });
+                  },
                 },
-              }),
-              el("button", {
-                className: "ps-btn ps-btn-sm",
-                text: item.favorite ? "Starred" : "Star",
-                attrs: { type: "button" },
-                onClick: () => {
-                  callbacks.send({
-                    type: "ps:gallery:update_item",
-                    personaId,
-                    itemId: item.id,
-                    patch: { favorite: !item.favorite },
-                  });
+                [svgIcon(AVATAR_SWAP_ICON_SVG)],
+              ),
+              el(
+                "button",
+                {
+                  className: "ps-btn ps-btn-icon",
+                  attrs: {
+                    type: "button",
+                    title: item.favorite ? "Unfavorite" : "Favorite",
+                    "aria-label": item.favorite ? "Unfavorite" : "Favorite",
+                  },
+                  onClick: () => {
+                    callbacks.send({
+                      type: "ps:gallery:update_item",
+                      personaId,
+                      itemId: item.id,
+                      patch: { favorite: !item.favorite },
+                    });
+                  },
                 },
-              }),
+                [svgIcon(item.favorite ? STAR_FILLED_ICON_SVG : STAR_ICON_SVG)],
+              ),
             ]),
           ]),
         );
@@ -772,20 +890,30 @@ export function createChatIntegration(
     wrap.appendChild(
       el("div", { className: "ps-header" }, [
         el("div", { className: "ps-col" }, [
-          el("h3", { className: "ps-title", text: `${persona?.name ?? "Persona"} — Next Message Expression` }),
+          el("h3", { className: "ps-title" }, [
+            svgIcon(EXPRESSION_ICON_SVG),
+            el("span", { text: persona?.name ?? "Persona" }),
+          ]),
           el("p", {
             className: "ps-subtitle",
             text: queuedLabel
-              ? `Queued for next message: ${queuedLabel}`
+              ? `Next message: ${queuedLabel}`
               : `Mode: ${pData?.expressionConfig.mode ?? "manual"}`,
           }),
         ]),
-        el("button", {
-          className: "ps-btn ps-btn-sm",
-          text: "Gallery & Avatars",
-          attrs: { type: "button" },
-          onClick: () => openGalleryAndAvatarModal(personaId),
-        }),
+        el(
+          "button",
+          {
+            className: "ps-btn ps-btn-icon",
+            attrs: {
+              type: "button",
+              title: "Open Persona Gallery & Avatars",
+              "aria-label": "Open Persona Gallery & Avatars",
+            },
+            onClick: () => openGalleryAndAvatarModal(personaId),
+          },
+          [svgIcon(GALLERY_STACK_ICON_SVG)],
+        ),
       ]),
     );
 
@@ -1020,15 +1148,19 @@ export function createChatIntegration(
     registerHostDomDecorator(ctx, {
       mount: "chat_input_tools_left",
       priority: 10,
-      render(root) {
+      render(root, meta) {
         composerRoots.add(root);
         renderComposerButton(root, callbacks.getSnapshot());
+        callbacks.onComposerMounted?.(meta.node);
         return () => {
           composerRoots.delete(root);
+          composerButtonByRoot.delete(root);
+          composerSignatures.delete(root);
         };
       },
-      update(root) {
+      update(root, meta) {
         renderComposerButton(root, callbacks.getSnapshot());
+        callbacks.onComposerMounted?.(meta.node);
       },
     }),
   );

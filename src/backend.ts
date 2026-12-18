@@ -23,6 +23,7 @@ import { sanitizeUserCss } from "./shared/css-scoper";
 import { inferLabelFromFilename, normalizeExpressionLabel } from "./shared/expression-matcher";
 import {
   COUNCIL_EXPRESSION_TOOL_NAME,
+  GLOBAL_ADDONS_BUCKET_ID,
   getOrCreateChatState,
   getOrCreatePersonaData,
   isFrontendMessage,
@@ -1212,6 +1213,89 @@ async function handleFrontendMessage(
         await spindle.personas.update(msg.personaId, { metadata: nextMeta }, userId);
         await pushSnapshotToUser(userId, {
           notice: `${msg.enabled ? "Enabled" : "Disabled"} ${touched} add-on${touched === 1 ? "" : "s"} in folder.`,
+        });
+        return;
+      }
+
+      case "ps:folders:auto_group": {
+        if (!spindle.permissions.has("personas")) {
+          throw new Error('Grant the "personas" permission to auto-group add-ons.');
+        }
+        const FOLDER_PALETTE = [
+          "#8b7cf8",
+          "#ec6fa6",
+          "#4ecdc4",
+          "#f59e0b",
+          "#60a5fa",
+          "#a78bfa",
+          "#34d399",
+          "#f97316",
+        ];
+        const extractPrefix = (label: string): string | null => {
+          const trimmed = label.trim();
+          const bracketMatch = trimmed.match(/^\[([^\]]{1,28})\]\s*\S/);
+          if (bracketMatch) return bracketMatch[1].trim();
+          const colonMatch = trimmed.match(/^([^:/|\-]{1,28}?)\s*(?::|\/|\|)\s+\S/);
+          if (colonMatch) return colonMatch[1].trim();
+          return null;
+        };
+
+        const itemsToGroup: Array<{ kind: "local" | "global"; id: string; label: string }> = [];
+        if (msg.personaId === GLOBAL_ADDONS_BUCKET_ID) {
+          const gRes = await spindle.global_addons.list({ limit: 200, userId });
+          for (const g of gRes.data) {
+            itemsToGroup.push({ kind: "global", id: g.id, label: g.label || "" });
+          }
+        } else {
+          const persona = await spindle.personas.get(msg.personaId, userId);
+          if (!persona) throw new Error("Persona not found.");
+          for (const a of extractLocalAddons(persona)) {
+            itemsToGroup.push({ kind: "local", id: a.id, label: a.label });
+          }
+          const gRes = await spindle.global_addons.list({ limit: 200, userId });
+          const gMap = new Map(gRes.data.map((g) => [g.id, g.label]));
+          for (const att of extractAttachedGlobalAddons(persona)) {
+            const lbl = gMap.get(att.id);
+            if (lbl) itemsToGroup.push({ kind: "global", id: att.id, label: lbl });
+          }
+        }
+
+        let createdFolders = 0;
+        let assignedCount = 0;
+        await storeManager.mutate(userId, (s) => {
+          const data = getOrCreatePersonaData(s, msg.personaId);
+          const byLowerName = new Map(
+            data.addonFolders.map((f) => [f.name.trim().toLowerCase(), f]),
+          );
+          for (const item of itemsToGroup) {
+            const prefix = extractPrefix(item.label);
+            if (!prefix) continue;
+            const key = prefix.toLowerCase();
+            let folder = byLowerName.get(key);
+            if (!folder) {
+              folder = {
+                id: `fld_${crypto.randomUUID().slice(0, 10)}`,
+                name: prefix,
+                color: FOLDER_PALETTE[data.addonFolders.length % FOLDER_PALETTE.length],
+                collapsed: false,
+                sortOrder: data.addonFolders.length,
+              };
+              data.addonFolders.push(folder);
+              byLowerName.set(key, folder);
+              createdFolders += 1;
+            }
+            const assignKey = makeAddonAssignmentKey(item.kind, item.id);
+            if (data.addonFolderAssignments[assignKey] !== folder.id) {
+              data.addonFolderAssignments[assignKey] = folder.id;
+              assignedCount += 1;
+            }
+          }
+        });
+        await pushSnapshotToUser(userId, {
+          notice:
+            assignedCount > 0
+              ? `Auto-grouped ${assignedCount} add-on${assignedCount === 1 ? "" : "s"} into ${createdFolders > 0 ? `${createdFolders} new ` : ""}folder(s).`
+              : 'No "Prefix : Name" patterns found to auto-group.',
         });
         return;
       }

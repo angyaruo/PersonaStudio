@@ -1,6 +1,6 @@
 {
   "name": "persona-studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Persona Studio — Lumiverse Spindle extension giving personas image galleries, direct alternate avatars, expressions (input picker + sidecar/council + sprite portrait), add-on folders, persona-attached regexes, and scoped user-message custom CSS/HTML signatures.",

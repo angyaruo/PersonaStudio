@@ -176,8 +176,18 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     fe.withGlobals(() => queueBlushBtn.click());
     await stack.flush();
 
-    // Composer pill now reflects queued next expression!
-    expect(fe.document.querySelector('[data-ps-composer-btn="true"]')?.textContent).toContain("Next: blush");
+    // Composer icon button now reflects queued next expression (without text pill clutter!)
+    const updatedComposerBtn = fe.document.querySelector('[data-ps-composer-btn="true"]') as HTMLElement;
+    expect(updatedComposerBtn).toBe(composerBtn); // Same DOM node survived snapshot updates!
+    expect(updatedComposerBtn.getAttribute("data-ps-queued-expression")).toBe("blush");
+    expect(updatedComposerBtn.getAttribute("title")).toContain("blush");
+
+    // Desktop click-survival regression: 5 rapid MutationObserver replayDecorators() ticks
+    // must NOT destroy/replace the composer <button> node mid-click!
+    for (let i = 0; i < 5; i += 1) {
+      fe.replayDecorators();
+    }
+    expect(fe.document.querySelector('[data-ps-composer-btn="true"]')).toBe(composerBtn);
 
     // Simulate sending the user message -> processor stamps extra, MESSAGE_SENT persists, new bubble renders
     const processed = await stack.backend.runMessageContentProcessors({
@@ -218,7 +228,7 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     }
   });
 
-  test("persona_editor_tab mounts quick-jump controls, and Custom CSS + HTML Forum Signature isolates user messages & obeys kill-switch", async () => {
+  test("persona_editor_tab mounts sleek 3x2 icon grid surviving desktop replays, and Custom CSS + HTML Forum Signature isolates user messages & obeys kill-switch", async () => {
     const stack = createFullStackSpindleBench({
       manifest,
       repoDir: REPO_DIR,
@@ -242,10 +252,21 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     });
     await stack.flush();
 
-    // Mount Lumiverse's native PersonaEditor anchor -> Persona Studio injects quick-jump pills!
+    // Mount Lumiverse's native PersonaEditor anchor -> compact 3x2 SVG icon grid mounts (no wide text!)
     const editorAnchor = fe.mountHostAnchor("persona_editor_tab", "persona-editor:p-aria:tab");
+    const iconGrid = editorAnchor.querySelector(".ps-editor-icon-grid");
+    expect(iconGrid).not.toBeNull();
+    expect(iconGrid!.querySelectorAll("button svg").length).toBe(6);
+
     const openStyleBtn = editorAnchor.querySelector('[data-ps-editor-open-tab="style"]') as HTMLElement;
     expect(openStyleBtn).not.toBeNull();
+
+    // Desktop click-survival regression: repeated MutationObserver decorator updates must NOT recreate buttons!
+    for (let i = 0; i < 5; i += 1) {
+      fe.replayDecorators();
+    }
+    expect(editorAnchor.querySelector('[data-ps-editor-open-tab="style"]')).toBe(openStyleBtn);
+
     fe.withGlobals(() => openStyleBtn.click());
     await stack.flush();
 
@@ -314,5 +335,192 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     expect(fe.sanitizationStrips).toEqual([]);
     expect(bobFe.sanitizationStrips).toEqual([]);
     expect(aliceTab2.sanitizationStrips).toEqual([]);
+  });
+
+  test("native Add-on Library modal and Input Box Persona Add-Ons popover organize add-ons into collapsible folders without reparenting React nodes", async () => {
+    const stack = createFullStackSpindleBench({
+      manifest,
+      repoDir: REPO_DIR,
+      strictManifestPermissions: true,
+      strictUserRouting: true,
+      strictSanitization: true,
+    });
+    stack.backend.seedPersona(
+      makePersona("p-arisu", "Arisu", {
+        is_default: true,
+        metadata: {
+          addons: [
+            { id: "a-sex-1", label: "SEX : Cis Male", content: "Male", enabled: false, sort_order: 0 },
+            { id: "a-sex-2", label: "SEX : Behavior", content: "Behav", enabled: true, sort_order: 1 },
+            { id: "a-per-1", label: "PERSONALITY : Default", content: "Pers", enabled: true, sort_order: 2 },
+            { id: "a-abi-1", label: "ABILITIES: Lethwei Training", content: "Lethwei", enabled: false, sort_order: 3 },
+          ],
+          attached_global_addons: [],
+        },
+      }),
+    );
+    stack.backend.setActivePersona("p-arisu");
+    stack.backend.setActiveChat("chat-1");
+    await stack.loadBackend(BACKEND_BUNDLE);
+
+    const fe = await stack.openSession({
+      userId: "user-alice",
+      frontendModulePath: FRONTEND_BUNDLE,
+      activeChat: { chatId: "chat-1", characterId: "char-1" },
+    });
+    await stack.flush();
+
+    // 1. Mount realistic Lumiverse PersonaAddonsModal (`Arisu — Add-Ons`)
+    const doc = fe.document;
+    const modalEl = doc.createElement("div");
+    modalEl.className = "_modal_abc12_1";
+
+    const headerEl = doc.createElement("div");
+    headerEl.className = "_header_abc12_2";
+    const titleSpan = doc.createElement("span");
+    titleSpan.className = "_title_abc12_3";
+    titleSpan.textContent = "Arisu — Add-Ons";
+    headerEl.appendChild(titleSpan);
+
+    const bodyEl = doc.createElement("div");
+    bodyEl.className = "_body_abc12_4";
+
+    const makeNativeModalCard = (id: string, label: string, enabled: boolean) => {
+      const card = doc.createElement("div");
+      card.className = enabled ? "_addonCard_abc12_5" : "_addonCard_abc12_5 _addonCardDisabled_abc12_6";
+      const labelInput = doc.createElement("input");
+      labelInput.className = "_addonLabelInput_abc12_7";
+      labelInput.value = label;
+      const outletInput = doc.createElement("input");
+      outletInput.id = `persona-addon-outlet-${id}`;
+      card.appendChild(labelInput);
+      card.appendChild(outletInput);
+      return card;
+    };
+
+    const cardSex1 = makeNativeModalCard("a-sex-1", "SEX : Cis Male", false);
+    const cardSex2 = makeNativeModalCard("a-sex-2", "SEX : Behavior", true);
+    const cardPer1 = makeNativeModalCard("a-per-1", "PERSONALITY : Default", true);
+    const cardAbi1 = makeNativeModalCard("a-abi-1", "ABILITIES: Lethwei Training", false);
+    bodyEl.appendChild(cardSex1);
+    bodyEl.appendChild(cardSex2);
+    bodyEl.appendChild(cardPer1);
+    bodyEl.appendChild(cardAbi1);
+
+    const footerEl = doc.createElement("div");
+    footerEl.className = "_footer_abc12_8";
+    modalEl.appendChild(headerEl);
+    modalEl.appendChild(bodyEl);
+    modalEl.appendChild(footerEl);
+    doc.body.appendChild(modalEl);
+
+    // Mount canonical `modal_header_actions` inside ModalShell
+    fe.mountHostAnchor("modal_header_actions", "modal:shell:header-actions", modalEl);
+
+    // Click Auto-Group wand right inside the native Add-Ons modal bar!
+    const autoGroupBtn = modalEl.querySelector('[data-ps-modal-autogroup-btn="true"]') as HTMLElement;
+    expect(autoGroupBtn).not.toBeNull();
+    fe.withGlobals(() => autoGroupBtn.click());
+    await stack.flush();
+
+    // Verify collapsible folder accordion headers mounted inside native modal body
+    const folderHeaders = modalEl.querySelectorAll("[data-ps-native-folder-header]");
+    expect(folderHeaders.length).toBe(3); // SEX, PERSONALITY, ABILITIES
+
+    // CRITICAL React-safety check: native `.addonCard` nodes MUST remain direct children of `.body`!
+    expect(cardSex1.parentElement).toBe(bodyEl);
+    expect(cardPer1.parentElement).toBe(bodyEl);
+    expect(cardAbi1.parentElement).toBe(bodyEl);
+
+    // Inline folder select attached to every native card
+    expect(cardSex1.querySelector('[data-ps-card-folder-select="a-sex-1"]')).not.toBeNull();
+
+    // Click SEX folder accordion header -> collapses ONLY SEX cards!
+    const sexHeaderBtn = modalEl.querySelector('[data-ps-accordion-toggle]') as HTMLElement;
+    fe.withGlobals(() => sexHeaderBtn.click());
+    await stack.flush();
+    expect(cardSex1.style.display).toBe("none");
+    expect(cardSex2.style.display).toBe("none");
+    expect(cardPer1.style.display).toBe("");
+
+    // Expand SEX again so popover test starts expanded
+    const sexHeaderBtnAgain = modalEl.querySelector('[data-ps-accordion-toggle]') as HTMLElement;
+    fe.withGlobals(() => sexHeaderBtnAgain.click());
+    await stack.flush();
+    expect(cardSex1.style.display).toBe("");
+
+    // 2. Now open realistic Input Box "Persona Add-Ons" popover inside `[data-component="InputArea"]`
+    const inputArea = doc.querySelector('[data-component="InputArea"]')!;
+    const popoverEl = doc.createElement("div");
+    popoverEl.className = "_popover_xyz99_1";
+
+    const popHeader = doc.createElement("div");
+    popHeader.className = "_addonPopoverHeader_xyz99_2";
+    const popTitle = doc.createElement("span");
+    popTitle.textContent = "Persona Add-Ons";
+    const popPlus = doc.createElement("button");
+    popPlus.className = "_addonCreateToggle_xyz99_3";
+    popHeader.appendChild(popTitle);
+    popHeader.appendChild(popPlus);
+    popoverEl.appendChild(popHeader);
+
+    let toggledClickCount = 0;
+    const makePopoverRow = (label: string, enabled: boolean) => {
+      const btn = doc.createElement("button");
+      btn.className = enabled ? "_popRowBtn_xyz99_4 _popRowBtnActive_xyz99_5" : "_popRowBtn_xyz99_4";
+      const main = doc.createElement("span");
+      main.className = "_personaMain_xyz99_6";
+      const txt = doc.createElement("span");
+      txt.textContent = label;
+      main.appendChild(txt);
+      const meta = doc.createElement("span");
+      meta.className = "_popMeta_xyz99_7";
+      meta.textContent = enabled ? "ON" : "OFF";
+      btn.appendChild(main);
+      btn.appendChild(meta);
+      btn.addEventListener("click", () => {
+        toggledClickCount += 1;
+      });
+      return btn;
+    };
+
+    const rowSex1 = makePopoverRow("SEX : Cis Male", false);
+    const rowSex2 = makePopoverRow("SEX : Behavior", true);
+    const rowPer1 = makePopoverRow("PERSONALITY : Default", true);
+    const rowAbi1 = makePopoverRow("ABILITIES: Lethwei Training", false);
+    popoverEl.appendChild(rowSex1);
+    popoverEl.appendChild(rowSex2);
+    popoverEl.appendChild(rowPer1);
+    popoverEl.appendChild(rowAbi1);
+    inputArea.appendChild(popoverEl);
+
+    // Let MutationObserver tick
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Popover should have 3 collapsible folder headers, and native buttons remain direct children of popoverEl!
+    const popFolders = popoverEl.querySelectorAll("[data-ps-popover-folder]");
+    expect(popFolders.length).toBe(3);
+    expect(rowSex1.parentElement).toBe(popoverEl);
+    expect(rowPer1.parentElement).toBe(popoverEl);
+
+    // Bulk power toggle on SEX folder clicks ONLY the OFF button (`rowSex1`) to turn all SEX add-ons ON!
+    const sexBulkBtn = popoverEl.querySelector("[data-ps-popover-bulk-toggle]") as HTMLElement;
+    expect(sexBulkBtn).not.toBeNull();
+    fe.withGlobals(() => sexBulkBtn.click());
+    expect(toggledClickCount).toBe(1);
+
+    // Collapse SEX folder inside input popover -> hides SEX native buttons!
+    const sexPopToggle = popoverEl.querySelector("[data-ps-popover-folder-toggle]") as HTMLElement;
+    fe.withGlobals(() => sexPopToggle.click());
+    await stack.flush();
+    expect(rowSex1.style.display).toBe("none");
+    expect(rowSex2.style.display).toBe("none");
+    expect(rowPer1.style.display).toBe("");
+
+    const reports = await stack.shutdown();
+    for (const report of reports.values()) {
+      expect(report.clean).toBe(true);
+    }
+    expect(fe.sanitizationStrips).toEqual([]);
   });
 });

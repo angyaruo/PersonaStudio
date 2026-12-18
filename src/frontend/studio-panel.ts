@@ -24,9 +24,23 @@ import {
   el,
   extractPersonaIdFromEditorScope,
   registerHostDomDecorator,
+  svgIcon,
   uint8ArrayToDataUrl,
 } from "./helpers";
-import { STUDIO_ICON_SVG } from "./styles";
+import {
+  AVATAR_SWAP_ICON_SVG,
+  CHEVRON_RIGHT_ICON_SVG,
+  EXPRESSION_ICON_SVG,
+  FOLDER_ICON_SVG,
+  FOLDER_PLUS_ICON_SVG,
+  GALLERY_STACK_ICON_SVG,
+  POWER_ICON_SVG,
+  REGEX_ICON_SVG,
+  STUDIO_ICON_SVG,
+  STYLE_ICON_SVG,
+  TRASH_ICON_SVG,
+  WAND_ICON_SVG,
+} from "./styles";
 
 export interface StudioPanelCallbacks {
   getSnapshot: () => PersonaStudioSnapshot | null;
@@ -41,13 +55,13 @@ export interface StudioPanelController {
   destroy: () => void;
 }
 
-const STUDIO_TABS: Array<{ id: StudioTabId; label: string }> = [
-  { id: "gallery", label: "Gallery" },
-  { id: "avatars", label: "Alt Avatars" },
-  { id: "expressions", label: "Expressions" },
-  { id: "folders", label: "Add-on Folders" },
-  { id: "regexes", label: "Regexes" },
-  { id: "style", label: "Custom CSS & Sig" },
+const STUDIO_TABS: Array<{ id: StudioTabId; label: string; iconSvg: string }> = [
+  { id: "gallery", label: "Gallery", iconSvg: GALLERY_STACK_ICON_SVG },
+  { id: "avatars", label: "Alt Avatars", iconSvg: AVATAR_SWAP_ICON_SVG },
+  { id: "expressions", label: "Expressions", iconSvg: EXPRESSION_ICON_SVG },
+  { id: "folders", label: "Add-on Folders", iconSvg: FOLDER_ICON_SVG },
+  { id: "regexes", label: "Regexes", iconSvg: REGEX_ICON_SVG },
+  { id: "style", label: "Custom CSS & Sig", iconSvg: STYLE_ICON_SVG },
 ];
 
 export function createStudioPanel(
@@ -80,50 +94,97 @@ export function createStudioPanel(
     }),
   );
 
-  // Mount quick-jump controls directly inside Lumiverse's native PersonaEditor header
+  // Mount a compact 3x2 SVG icon pad inside Lumiverse's native PersonaEditor topRow.
+  // Keeping it 86px wide preserves full Name & Title input width (no squished inputs!),
+  // and caching `renderedPersonaId` avoids DOM rebuilds during MutationObserver updates
+  // so desktop mouse clicks NEVER get dropped mid-click.
   const editorRoots = new Map<HTMLElement, string>();
-  function renderPersonaEditorPills(root: HTMLElement, personaId: string): void {
+  const editorRenderedPersona = new WeakMap<HTMLElement, string>();
+
+  function renderPersonaEditorIcons(root: HTMLElement, personaId: string): void {
+    if (
+      editorRenderedPersona.get(root) === personaId
+      && root.querySelector(".ps-editor-icon-grid") !== null
+    ) {
+      return;
+    }
+    editorRenderedPersona.set(root, personaId);
     root.innerHTML = "";
-    const bar = el(
-      "span",
+
+    const makeIconBtn = (opts: {
+      iconSvg: string;
+      title: string;
+      primary?: boolean;
+      dataAttr: Record<string, string>;
+      onClick: () => void;
+    }) =>
+      el(
+        "button",
+        {
+          className: opts.primary
+            ? "ps-editor-icon-btn ps-primary-icon"
+            : "ps-editor-icon-btn",
+          attrs: {
+            type: "button",
+            title: opts.title,
+            "aria-label": opts.title,
+            ...opts.dataAttr,
+          },
+          onClick: (ev) => {
+            ev.stopPropagation();
+            opts.onClick();
+          },
+        },
+        [svgIcon(opts.iconSvg)],
+      );
+
+    const grid = el(
+      "div",
       {
-        className: "ps-editor-pills",
+        className: "ps-editor-icon-grid",
         attrs: { "data-ps-editor-persona": personaId },
       },
       [
-        el("button", {
-          className: "ps-btn ps-btn-sm ps-btn-primary",
-          text: "Gallery & Avatars",
-          attrs: { type: "button", "data-ps-editor-open-gallery": personaId },
+        makeIconBtn({
+          iconSvg: GALLERY_STACK_ICON_SVG,
+          title: "Persona Gallery & Avatars",
+          primary: true,
+          dataAttr: { "data-ps-editor-open-gallery": personaId },
           onClick: () => callbacks.openGalleryModal(personaId),
         }),
-        el("button", {
-          className: "ps-btn ps-btn-sm",
-          text: "Expressions",
-          attrs: { type: "button", "data-ps-editor-open-tab": "expressions" },
+        makeIconBtn({
+          iconSvg: AVATAR_SWAP_ICON_SVG,
+          title: "Alternate Avatars",
+          dataAttr: { "data-ps-editor-open-tab": "avatars" },
+          onClick: () => focusPersonaTab(personaId, "avatars"),
+        }),
+        makeIconBtn({
+          iconSvg: EXPRESSION_ICON_SVG,
+          title: "Persona Expressions",
+          dataAttr: { "data-ps-editor-open-tab": "expressions" },
           onClick: () => focusPersonaTab(personaId, "expressions"),
         }),
-        el("button", {
-          className: "ps-btn ps-btn-sm",
-          text: "Add-on Folders",
-          attrs: { type: "button", "data-ps-editor-open-tab": "folders" },
+        makeIconBtn({
+          iconSvg: FOLDER_ICON_SVG,
+          title: "Add-on Folders",
+          dataAttr: { "data-ps-editor-open-tab": "folders" },
           onClick: () => focusPersonaTab(personaId, "folders"),
         }),
-        el("button", {
-          className: "ps-btn ps-btn-sm",
-          text: "Regexes",
-          attrs: { type: "button", "data-ps-editor-open-tab": "regexes" },
+        makeIconBtn({
+          iconSvg: REGEX_ICON_SVG,
+          title: "Persona Regexes",
+          dataAttr: { "data-ps-editor-open-tab": "regexes" },
           onClick: () => focusPersonaTab(personaId, "regexes"),
         }),
-        el("button", {
-          className: "ps-btn ps-btn-sm",
-          text: "Custom CSS & Sig",
-          attrs: { type: "button", "data-ps-editor-open-tab": "style" },
+        makeIconBtn({
+          iconSvg: STYLE_ICON_SVG,
+          title: "Custom CSS & Signature",
+          dataAttr: { "data-ps-editor-open-tab": "style" },
           onClick: () => focusPersonaTab(personaId, "style"),
         }),
       ],
     );
-    root.appendChild(bar);
+    root.appendChild(grid);
   }
 
   disposers.push(
@@ -137,9 +198,10 @@ export function createStudioPanel(
           ?? "";
         if (!personaId) return;
         editorRoots.set(root, personaId);
-        renderPersonaEditorPills(root, personaId);
+        renderPersonaEditorIcons(root, personaId);
         return () => {
           editorRoots.delete(root);
+          editorRenderedPersona.delete(root);
         };
       },
       update(root, meta) {
@@ -150,7 +212,7 @@ export function createStudioPanel(
           ?? "";
         if (!personaId) return;
         editorRoots.set(root, personaId);
-        renderPersonaEditorPills(root, personaId);
+        renderPersonaEditorIcons(root, personaId);
       },
     }),
   );
@@ -728,7 +790,7 @@ export function createStudioPanel(
   }
 
   // -------------------------------------------------------------------------
-  // Tab 4: Add-on Folders / Categories
+  // Tab 4: Add-on Folders / Categories (mirrors Lumiverse Connection Folders)
   // -------------------------------------------------------------------------
   function renderFoldersTab(
     snapshot: PersonaStudioSnapshot,
@@ -739,15 +801,15 @@ export function createStudioPanel(
 
     const newFolderName = el("input", {
       className: "ps-input",
-      attrs: { type: "text", placeholder: "New folder name (e.g. Outfits, Combat)" },
+      attrs: { type: "text", placeholder: "New folder (e.g. Outfits, Abilities)", style: "flex:1;min-width:120px" },
     });
     const newFolderColor = el("input", {
       className: "ps-input",
-      attrs: { type: "color", value: "#7c6ef6" },
+      attrs: { type: "color", value: "#8b7cf8", style: "width:34px;padding:2px" },
     });
     const searchInput = el("input", {
       className: "ps-input",
-      attrs: { type: "text", placeholder: "Filter add-ons...", value: folderSearch },
+      attrs: { type: "text", placeholder: "Filter add-ons...", value: folderSearch, style: "width:100%" },
       onInput: (ev) => {
         folderSearch = (ev.target as HTMLInputElement).value;
         render(callbacks.getSnapshot(), lastNotice);
@@ -758,26 +820,53 @@ export function createStudioPanel(
       el("div", { className: "ps-row" }, [
         newFolderName,
         newFolderColor,
-        el("button", {
-          className: "ps-btn ps-btn-primary",
-          text: "+ Create Folder",
-          attrs: { type: "button", "data-ps-create-folder": "true" },
-          onClick: () => {
-            const name = newFolderName.value.trim();
-            if (!name) return;
-            callbacks.send({
-              type: "ps:folders:create",
-              personaId: persona.id,
-              name,
-              color: newFolderColor.value,
-            });
+        el(
+          "button",
+          {
+            className: "ps-btn ps-btn-primary ps-btn-icon",
+            attrs: {
+              type: "button",
+              title: "Create Folder",
+              "aria-label": "Create Folder",
+              "data-ps-create-folder": "true",
+            },
+            onClick: () => {
+              const name = newFolderName.value.trim();
+              if (!name) return;
+              callbacks.send({
+                type: "ps:folders:create",
+                personaId: persona.id,
+                name,
+                color: newFolderColor.value,
+              });
+            },
           },
-        }),
-        searchInput,
+          [svgIcon(FOLDER_PLUS_ICON_SVG)],
+        ),
+        el(
+          "button",
+          {
+            className: "ps-btn ps-btn-icon",
+            attrs: {
+              type: "button",
+              title: 'Auto-group add-ons by "Prefix : Name"',
+              "aria-label": "Auto-group add-ons",
+              "data-ps-autogroup-folders": "true",
+            },
+            onClick: () => {
+              callbacks.send({
+                type: "ps:folders:auto_group",
+                personaId: persona.id,
+              });
+            },
+          },
+          [svgIcon(WAND_ICON_SVG)],
+        ),
       ]),
     );
+    section.appendChild(searchInput);
 
-    // Combine local persona add-ons and attached/global add-ons
+    // Combine local persona add-ons and attached global add-ons
     interface CombinedAddonRow {
       kind: "local" | "global";
       id: string;
@@ -810,7 +899,7 @@ export function createStudioPanel(
       const folderPicker = el(
         "select",
         {
-          className: "ps-select",
+          className: "ps-native-folder-select",
           onChange: (ev) => {
             const nextFolder = (ev.target as HTMLSelectElement).value || null;
             callbacks.send({
@@ -828,7 +917,7 @@ export function createStudioPanel(
         ],
       );
       folderPicker.value = addon.folderId ?? "";
-      return el("div", { className: "ps-header" }, [
+      return el("div", { className: "ps-header", attrs: { style: "padding:3px 6px" } }, [
         el("span", { text: `${addon.enabled ? "●" : "○"} ${addon.label}` }),
         folderPicker,
       ]);
@@ -836,16 +925,15 @@ export function createStudioPanel(
 
     for (const folder of data.addonFolders) {
       const members = allAddons.filter((a) => a.folderId === folder.id);
-      const card = el("div", { className: "ps-card", attrs: { "data-ps-folder-card": folder.id } }, [
-        el("div", { className: "ps-folder-header" }, [
-          el("div", { className: "ps-row" }, [
-            el("span", { className: "ps-folder-dot", attrs: { style: `background:${folder.color}` } }),
-            el("strong", { text: `${folder.name} (${members.length})` }),
-          ]),
-          el("div", { className: "ps-row" }, [
-            el("button", {
-              className: "ps-btn ps-btn-sm",
-              text: folder.collapsed ? "Expand" : "Collapse",
+      const onCount = members.filter((m) => m.enabled).length;
+      const allOn = members.length > 0 && onCount === members.length;
+
+      const group = el("div", { className: "ps-folder-group", attrs: { "data-ps-folder-card": folder.id } }, [
+        el("div", { className: "ps-folder-header-row" }, [
+          el(
+            "button",
+            {
+              className: "ps-folder-accordion-btn",
               attrs: { type: "button" },
               onClick: () => {
                 callbacks.send({
@@ -855,37 +943,42 @@ export function createStudioPanel(
                   patch: { collapsed: !folder.collapsed },
                 });
               },
-            }),
-            el("button", {
-              className: "ps-btn ps-btn-sm",
-              text: "Enable All",
-              attrs: { type: "button" },
+            },
+            [
+              svgIcon(
+                CHEVRON_RIGHT_ICON_SVG,
+                folder.collapsed ? "ps-folder-chevron" : "ps-folder-chevron ps-folder-chevron-open",
+              ),
+              svgIcon(FOLDER_ICON_SVG, undefined, folder.color),
+              el("span", { className: "ps-folder-name", text: folder.name }),
+              el("span", { className: "ps-folder-count", text: `${onCount}/${members.length}` }),
+            ],
+          ),
+          el(
+            "button",
+            {
+              className: allOn ? "ps-btn ps-btn-icon ps-btn-primary" : "ps-btn ps-btn-icon",
+              attrs: {
+                type: "button",
+                title: allOn ? "Disable All in Folder" : "Enable All in Folder",
+                "aria-label": allOn ? "Disable All in Folder" : "Enable All in Folder",
+              },
               onClick: () => {
                 callbacks.send({
                   type: "ps:folders:bulk_toggle",
                   personaId: persona.id,
                   folderId: folder.id,
-                  enabled: true,
+                  enabled: !allOn,
                 });
               },
-            }),
-            el("button", {
-              className: "ps-btn ps-btn-sm",
-              text: "Disable All",
-              attrs: { type: "button" },
-              onClick: () => {
-                callbacks.send({
-                  type: "ps:folders:bulk_toggle",
-                  personaId: persona.id,
-                  folderId: folder.id,
-                  enabled: false,
-                });
-              },
-            }),
-            el("button", {
-              className: "ps-btn ps-btn-sm ps-btn-danger",
-              text: "Delete",
-              attrs: { type: "button" },
+            },
+            [svgIcon(POWER_ICON_SVG)],
+          ),
+          el(
+            "button",
+            {
+              className: "ps-btn ps-btn-icon ps-btn-danger",
+              attrs: { type: "button", title: "Delete Folder", "aria-label": "Delete Folder" },
               onClick: () => {
                 callbacks.send({
                   type: "ps:folders:delete",
@@ -893,25 +986,31 @@ export function createStudioPanel(
                   folderId: folder.id,
                 });
               },
-            }),
-          ]),
+            },
+            [svgIcon(TRASH_ICON_SVG)],
+          ),
         ]),
       ]);
       if (!folder.collapsed) {
+        const listCard = el("div", { className: "ps-card" });
         if (members.length === 0) {
-          card.appendChild(el("div", { className: "ps-subtitle", text: "No add-ons assigned yet." }));
+          listCard.appendChild(el("div", { className: "ps-subtitle", text: "No add-ons assigned yet." }));
         } else {
-          for (const m of members) card.appendChild(renderAddonRow(m));
+          for (const m of members) listCard.appendChild(renderAddonRow(m));
         }
+        group.appendChild(listCard);
       }
-      section.appendChild(card);
+      section.appendChild(group);
     }
 
     const uncategorized = allAddons.filter(
       (a) => !a.folderId || !data.addonFolders.some((f) => f.id === a.folderId),
     );
     const uncatCard = el("div", { className: "ps-card" }, [
-      el("strong", { text: `Uncategorized (${uncategorized.length})` }),
+      el("div", { className: "ps-header" }, [
+        el("span", { className: "ps-folder-name", text: "Uncategorized" }),
+        el("span", { className: "ps-folder-count", text: String(uncategorized.length) }),
+      ]),
     ]);
     if (uncategorized.length === 0) {
       uncatCard.appendChild(el("div", { className: "ps-subtitle", text: "No uncategorized add-ons." }));
@@ -1316,12 +1415,9 @@ export function createStudioPanel(
 
     container.appendChild(
       el("div", { className: "ps-header" }, [
-        el("div", { className: "ps-col" }, [
-          el("h2", { className: "ps-title", text: "Persona Studio" }),
-          el("p", {
-            className: "ps-subtitle",
-            text: "Galleries, alt avatars, expressions, add-on folders, regexes & user-message styles",
-          }),
+        el("h2", { className: "ps-title" }, [
+          svgIcon(STUDIO_ICON_SVG),
+          el("span", { text: "Persona Studio" }),
         ]),
         snapshot.personas.length > 0 ? personaSelect : null,
       ]),
@@ -1347,20 +1443,28 @@ export function createStudioPanel(
       return;
     }
 
-    // Tabs
+    // Sleek icon-only tab bar with clear tooltips
     const tabBar = el(
       "div",
       { className: "ps-tabs" },
       STUDIO_TABS.map((t) =>
-        el("button", {
-          className: activeTab === t.id ? "ps-tab-btn ps-active" : "ps-tab-btn",
-          text: t.label,
-          attrs: { type: "button", "data-ps-tab": t.id },
-          onClick: () => {
-            activeTab = t.id;
-            render(callbacks.getSnapshot(), lastNotice);
+        el(
+          "button",
+          {
+            className: activeTab === t.id ? "ps-tab-btn ps-active" : "ps-tab-btn",
+            attrs: {
+              type: "button",
+              title: t.label,
+              "aria-label": t.label,
+              "data-ps-tab": t.id,
+            },
+            onClick: () => {
+              activeTab = t.id;
+              render(callbacks.getSnapshot(), lastNotice);
+            },
           },
-        }),
+          [svgIcon(t.iconSvg)],
+        ),
       ),
     );
     container.appendChild(tabBar);
@@ -1389,9 +1493,9 @@ export function createStudioPanel(
 
     root.appendChild(container);
 
-    // Refresh native PersonaEditor pills if currently mounted
+    // Ensure native PersonaEditor icon grids stay attached (no-op if unchanged)
     for (const [eRoot, pId] of [...editorRoots]) {
-      renderPersonaEditorPills(eRoot, pId);
+      renderPersonaEditorIcons(eRoot, pId);
     }
   }
 

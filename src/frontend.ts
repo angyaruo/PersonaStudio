@@ -4,6 +4,7 @@ import {
   type FrontendToBackendMessage,
   type PersonaStudioSnapshot,
 } from "./shared/types";
+import { createAddonFoldersEnhancer } from "./frontend/addon-folders-enhancer";
 import { createChatIntegration, type StudioTabId } from "./frontend/chat-integration";
 import { createStudioPanel } from "./frontend/studio-panel";
 import { PERSONA_STUDIO_CSS } from "./frontend/styles";
@@ -24,11 +25,22 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
 
   let studioPanel: ReturnType<typeof createStudioPanel> | null = null;
 
+  const addonFoldersEnhancer = createAddonFoldersEnhancer(ctx, {
+    getSnapshot: () => latestSnapshot,
+    send,
+    openStudio: (personaId: string, tab: StudioTabId) => {
+      studioPanel?.focusPersonaTab(personaId, tab);
+    },
+  });
+
   const chatIntegration = createChatIntegration(ctx, {
     getSnapshot: () => latestSnapshot,
     send,
     openStudio: (personaId: string, tab: StudioTabId) => {
       studioPanel?.focusPersonaTab(personaId, tab);
+    },
+    onComposerMounted: (anchorOrRoot) => {
+      addonFoldersEnhancer.attachComposerHost(anchorOrRoot);
     },
   });
 
@@ -49,6 +61,7 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
     }
     chatIntegration.syncFromSnapshot(snapshot);
     studioPanel?.render(snapshot, lastNotice);
+    addonFoldersEnhancer.syncFromSnapshot(snapshot);
   };
 
   // Backend IPC listener
@@ -110,6 +123,7 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
     for (const dispose of disposers.splice(0)) {
       dispose();
     }
+    addonFoldersEnhancer.destroy();
     chatIntegration.destroy();
     studioPanel?.destroy();
     studioPanel = null;

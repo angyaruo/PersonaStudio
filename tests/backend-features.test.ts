@@ -378,6 +378,33 @@ describe("Persona Studio Backend — all 6 features, permissions & multi-user is
     expect(snap.store.personas["p-aria"].addonFolders.length).toBe(0);
     expect(Object.keys(snap.store.personas["p-aria"].addonFolderAssignments).length).toBe(0);
 
+    // Auto-group add-ons by "Prefix : Name" pattern (e.g. SEX : ..., PERSONALITY : ..., ABILITIES: ...)
+    bench.seedPersona(
+      makePersona("p-arisu", "Arisu", {
+        is_default: false,
+        metadata: {
+          addons: [
+            { id: "ad-1", label: "SEX : Cis Male", content: "...", enabled: false, sort_order: 0 },
+            { id: "ad-2", label: "SEX : Behavior", content: "...", enabled: true, sort_order: 1 },
+            { id: "ad-3", label: "PERSONALITY : Default", content: "...", enabled: true, sort_order: 2 },
+            { id: "ad-4", label: "ABILITIES: Lethwei Training", content: "...", enabled: false, sort_order: 3 },
+          ],
+          attached_global_addons: [],
+        },
+      }),
+    );
+    await bench.deliverFrontendMessage(
+      { type: "ps:folders:auto_group", personaId: "p-arisu" },
+      "user-alice",
+      "sess-1",
+    );
+    snap = getLatestSnapshot(bench.sentToFrontend, "user-alice");
+    const arisuFolders = snap.store.personas["p-arisu"].addonFolders;
+    expect(arisuFolders.map((f) => f.name)).toEqual(["SEX", "PERSONALITY", "ABILITIES"]);
+    const sexFolderId = arisuFolders.find((f) => f.name === "SEX")!.id;
+    expect(snap.store.personas["p-arisu"].addonFolderAssignments["local:ad-1"]).toBe(sexFolderId);
+    expect(snap.store.personas["p-arisu"].addonFolderAssignments["local:ad-2"]).toBe(sexFolderId);
+
     await bench.shutdown();
   });
 

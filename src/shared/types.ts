@@ -8,6 +8,7 @@ import type {
 export const EXTENSION_ID = "persona_studio";
 export const COUNCIL_EXPRESSION_TOOL_NAME = "persona_studio_set_expression";
 export const USER_STORE_FILE = "persona_studio_store.json";
+export const GLOBAL_ADDONS_BUCKET_ID = "__global__";
 
 export interface PersonaGalleryItem {
   id: string;
@@ -373,6 +374,10 @@ export type FrontendToBackendMessage =
       personaId: string;
       folderId: string | null;
       enabled: boolean;
+    }
+  | {
+      type: "ps:folders:auto_group";
+      personaId: string;
     }
   | {
       type: "ps:regex:upsert";

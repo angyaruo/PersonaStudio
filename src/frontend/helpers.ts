@@ -91,6 +91,18 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 /**
+ * Renders one of Persona Studio's static SVG icon constants into an accessible `span.ps-icon`.
+ */
+export function svgIcon(svgMarkup: string, extraClass?: string, color?: string): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = extraClass ? `ps-icon ${extraClass}` : "ps-icon";
+  span.setAttribute("aria-hidden", "true");
+  if (color) span.style.color = color;
+  span.innerHTML = svgMarkup;
+  return span;
+}
+
+/**
  * Feature-detects live Lumiverse `ctx.ui.registerDomDecorator({ mount, render, update })`,
  * falling back to `ctx.registerDomDecorator({ target, decorate })` on older hosts.
  */
