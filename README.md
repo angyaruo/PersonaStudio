@@ -1,0 +1,68 @@
+# Persona Studio (`persona_studio`)
+
+A Lumiverse **Spindle** quality-of-life extension that gives **Personas** the full character-card treatment.
+
+## Features
+
+1. **Dedicated Persona Image Galleries**
+   - Every persona gets its own persistent image gallery (backed by `spindle.images` + per-user `spindle.userStorage`) with titles, captions, tags, favorites, and an inline lightbox preview.
+   - Accessible directly in-chat by clicking your persona's avatar on a user message (character avatars continue opening Lumiverse's native preview untouched!), from Lumiverse's native **Personas** editor header (`persona_editor_tab`), or from the **Persona Studio** drawer tab.
+   - One-click promote any gallery image into an Alternate Avatar or Expression sprite.
+
+2. **Direct Alternate Avatars for Personas**
+   - Upload and switch alternate profile pictures directly in-chat (per-chat override, persona-wide default, or revert to Base Avatar) without having to create a persona add-on.
+   - Swaps user message avatars cleanly (supporting Lumiverse's CSS-Module hashed classes and blurred background avatars while never touching character messages or inline markdown images).
+
+3. **Persona Expressions (Manual Picker + Sidecar + Council + Sprite Portrait)**
+   - Dedicated expression sprite gallery per persona with multi-file batch upload (automatically inferring labels from filenames like `01_Happy.png` → `happy`).
+   - **Composer picker** (`chat_input_tools_left` + Extras popover action) lets you choose which expression your next user message will be sent with (stamped into `extra.persona_studio` via `registerMessageContentProcessor`).
+   - **Sidecar LLM Auto-Detection** (`spindle.generate.quiet` with connection & model selection) and **Council Auto-Selection** (Council-eligible `persona_studio_set_expression` tool).
+   - **Dual Display Modes:** Stamp expressions onto sent user message avatars AND/OR show a toggleable draggable Floating Persona Sprite Portrait (`ui_panels`, gracefully degrading if not granted).
+   - Free-tier prompt macros: `{{persona_expression}}` and `{{persona_avatar_label}}`.
+
+4. **Folders / Categories for Persona Add-ons**
+   - Organize both per-persona local add-ons (`persona.metadata.addons`) and attached global add-ons (`spindle.global_addons`) into color-coded collapsible folders with search filtering, Uncategorized fallback, and one-click bulk **Enable All / Disable All** per folder.
+
+5. **Dedicated Regexes Attached to Personas**
+   - Author persona-specific regexes or import copies from your existing regex library (read-only copy; never modifies user-owned regex scripts).
+   - Automatically syncs extension-owned `scope: "chat"` scripts whenever you switch personas (`PERSONA_CHANGED`, `SETTINGS_UPDATED`), switch chats (`CHAT_SWITCHED`), or edit rules, and cleans up stale scripts when switching away — requiring only `"regex_scripts"` (never `"regex_scripts_unrestricted"`).
+
+6. **Custom CSS & HTML Forum Signatures (User Messages Only)**
+   - Completely optional per-persona toggle + global **Emergency Kill-Switch**.
+   - Custom CSS is sanitized and automatically scoped strictly to `[data-message-id][data-part="user"][data-persona-studio-persona="<personaId>"]` with an optional `!important` override to beat global CSS / Lumithemes without bleeding into character messages or Lumiverse UI.
+   - Custom HTML "forum signatures" (`message_footer`, `message_body_after`, or `message_body_before`) support HTML-escaped placeholders (`{{persona_name}}`, `{{persona_title}}`, `{{expression}}`, `{{timestamp}}`), DOMPurify sanitization via `ctx.dom.inject()`, and a live preview inside Persona Studio.
+
+## Permissions (`spindle.json`)
+
+Persona Studio uses least-privilege permissions with zero `requested_capabilities`, zero `app_manipulation`, and zero `regex_scripts_unrestricted`:
+
+| Permission | Purpose |
+| --- | --- |
+| `personas` | List/read personas, read global add-ons, and bulk-toggle persona add-ons in folders |
+| `images` | Store and manage persona gallery, alternate avatar, and expression images |
+| `chats` | Read active chat metadata for per-chat avatar, expression, and regex sync |
+| `chat_mutation` | Stamp next-message persona expression metadata via `registerMessageContentProcessor` and read recent chat context for Sidecar detection |
+| `regex_scripts` | Sync Persona Studio's own extension-owned `scope: "chat"` rules & read-only library import |
+| `generation` | Run optional Sidecar LLM expression classification & list connections/models |
+| `tools` | Register the optional Council-eligible `persona_studio_set_expression` tool |
+| `ui_panels` | Render the optional floating Persona Sprite Portrait panel |
+
+All features degrade gracefully when permissions are revoked or not yet granted.
+
+## Local Development & Verification
+
+```bash
+bun install
+bun run check
+```
+
+`bun run check` executes the complete 5-layer Spindle verification pipeline:
+1. `bun run typecheck` — Strict TypeScript check against `lumiverse-spindle-types@0.6.88`
+2. `bun run build` — Bundles `src/backend.ts` → `dist/backend.js` and `src/frontend.ts` → `dist/frontend.js`
+3. `bun run preflight` — Manifest validation, bundle freshness, Lumiverse backend security scanner, 0-perm cold-start + live grant/revoke smoke test, and frontend DOMPurify + double reload teardown leak audit
+4. `bun test` — Unit, backend feature, and fullstack end-to-end integration tests
+
+## Installing in Lumiverse
+
+1. Run `bun run build` so `dist/backend.js` and `dist/frontend.js` are built and committed (Lumiverse loads the pre-built `dist/` bundles directly from your repository).
+2. Point Lumiverse's Extension Manager at this repository URL (or local directory) and enable **Persona Studio**.
