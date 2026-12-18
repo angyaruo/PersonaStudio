@@ -739,6 +739,1978 @@ function sanitizeUserCss(rawCss) {
   return { css: css.trim(), warnings };
 }
 
+// src/backend/lumiagent-phoneline.ts
+var LUMIAGENT_PROBE_ENDPOINT = "lumiagent.phoneline_probe";
+var PHONELINE_ENDPOINT = "phoneline";
+var OPTIONAL_PHONELINE_PERMISSIONS = [
+  "personas",
+  "chats",
+  "regex_scripts"
+];
+var KNOWN_SURFACE_IDS = new Set([
+  "persona_studio.styles",
+  "persona_studio.regexes",
+  "persona_studio.addon_folders",
+  "persona_studio.expressions",
+  "persona_studio.gallery",
+  "persona_studio.docs"
+]);
+var READ_ONLY_FIELDS_BY_SURFACE = {
+  "persona_studio.styles": new Set(["personaId"]),
+  "persona_studio.regexes": new Set(["personaId", "ruleId", "sourceScriptId"]),
+  "persona_studio.addon_folders": new Set([
+    "bucketId",
+    "folderId",
+    "availableAddons",
+    "unassignedAddonKeys"
+  ]),
+  "persona_studio.expressions": new Set(["personaId", "expressionId", "imageId"]),
+  "persona_studio.gallery": new Set(["personaId", "itemId", "avatarId", "imageId"]),
+  "persona_studio.docs": new Set(["id", "title", "content"])
+};
+var VALID_PLACEMENTS = [
+  "user_input",
+  "ai_output",
+  "world_info",
+  "reasoning"
+];
+var VALID_TARGETS = ["prompt", "response", "display"];
+var VALID_MACRO_MODES = [
+  "none",
+  "find",
+  "raw",
+  "escaped",
+  "after"
+];
+var VALID_EXPRESSION_MODES = [
+  "manual",
+  "sidecar",
+  "council"
+];
+var VALID_DISPLAY_MODES = [
+  "both",
+  "avatar_only",
+  "portrait_only"
+];
+var VALID_SIGNATURE_POSITIONS = [
+  "message_footer",
+  "message_body_after",
+  "message_body_before"
+];
+function buildManifest(extensionVersion) {
+  return {
+    extension: {
+      id: "persona_studio",
+      name: "Persona Studio",
+      version: extensionVersion
+    },
+    surfaces: [
+      {
+        id: "persona_studio.styles",
+        label: "Persona User-Message Styles & Signatures",
+        scope: "global",
+        description: 'Per-persona custom CSS overrides (scoped strictly to user messages) and optional HTML signatures. Item ID is "<personaId>". Fields: enabled (bool), forceImportant (bool), css (string), signatureHtml (string), signaturePosition ("message_footer" | "message_body_after" | "message_body_before"). Read persona_studio.docs before editing.'
+      },
+      {
+        id: "persona_studio.regexes",
+        label: "Persona-Attached Regex Rules",
+        scope: "global",
+        description: 'Regex scripts scoped to a persona and synced automatically per chat. Item IDs are "<personaId>::<ruleId>". Editable fields: name, findRegex, replaceString, flags, placement, target ("prompt" | "response" | "display"), minDepth, maxDepth, trimStrings, runOnEdit, substituteMacros, disabled, sortOrder, description, action ("delete"). To create a rule, call update_external on item "<personaId>::__new__" with field="create" and a JSON object { name, findRegex, ... }.'
+      },
+      {
+        id: "persona_studio.addon_folders",
+        label: "Persona & Global Add-on Folders",
+        scope: "global",
+        description: 'Add-on folders for personas and "__global__". Use item "bucket::<bucketId>" (fields: assignments map "<local|global>:<id>" -> "<folderId|null>", createFolder, deleteFolderId, action="auto_group") or "folder::<bucketId>::<folderId>" (fields: name, color, collapsed, sortOrder, assignedAddonKeys, action="delete").'
+      },
+      {
+        id: "persona_studio.expressions",
+        label: "Persona Expressions & Config",
+        scope: "global",
+        description: 'Persona expression sprites and detection settings. Use "config::<personaId>" (mode, displayMode, sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel) or "sprite::<personaId>::<expressionId>" (label, isFallback, isActiveInCurrentChat).'
+      },
+      {
+        id: "persona_studio.gallery",
+        label: "Persona Gallery & Alternate Avatars",
+        scope: "global",
+        description: 'Dedicated persona image galleries and chat alternate avatars. Use "item::<personaId>::<itemId>" (title, caption, tags, favorite, promoteToAltAvatar) or "avatar::<personaId>::<avatarId>" (label, isActiveForChat).'
+      },
+      {
+        id: "persona_studio.docs",
+        label: "Persona Studio guide",
+        scope: "global",
+        description: "Read-only reference docs covering Persona Studio surfaces, field schemas, CSS scoping, regex sync, add-on folder keys, and expression settings. Use list_external then read_external by topic ID."
+      }
+    ]
+  };
+}
+function coerceBoolean(val) {
+  if (typeof val === "boolean")
+    return { ok: true, value: val };
+  if (typeof val === "number") {
+    if (val === 1)
+      return { ok: true, value: true };
+    if (val === 0)
+      return { ok: true, value: false };
+    return { ok: false, error: `Expected boolean (got number ${val}).` };
+  }
+  if (typeof val === "string") {
+    const norm = val.trim().toLowerCase();
+    if (norm === "true" || norm === "1" || norm === "yes" || norm === "on") {
+      return { ok: true, value: true };
+    }
+    if (norm === "false" || norm === "0" || norm === "no" || norm === "off") {
+      return { ok: true, value: false };
+    }
+    return { ok: false, error: `Expected boolean string ("true" or "false"), got "${val}".` };
+  }
+  return { ok: false, error: "Expected a boolean value." };
+}
+function coerceNullableString(val) {
+  if (val === null)
+    return { ok: true, value: null };
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.toLowerCase() === "null")
+      return { ok: true, value: null };
+    return { ok: true, value: trimmed };
+  }
+  return { ok: false, error: "Expected a string or null." };
+}
+function coerceNullableInt(val, allowNull) {
+  if (val === null || typeof val === "string" && (val.trim() === "" || val.trim().toLowerCase() === "null")) {
+    return allowNull ? { ok: true, value: null } : { ok: false, error: "Expected an integer, not null." };
+  }
+  if (typeof val === "number") {
+    if (!Number.isFinite(val))
+      return { ok: false, error: "Expected a finite integer." };
+    return { ok: true, value: Math.trunc(val) };
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!/^-?\d+$/.test(trimmed)) {
+      return { ok: false, error: `Expected an integer string, got "${val}".` };
+    }
+    return { ok: true, value: Number.parseInt(trimmed, 10) };
+  }
+  return { ok: false, error: "Expected an integer." };
+}
+function coerceStringArray(val, options) {
+  const trimItems = options?.trimItems ?? true;
+  const dropEmpty = options?.dropEmpty ?? true;
+  const normalize = (arr) => {
+    const out = [];
+    for (const item of arr) {
+      const s = trimItems ? String(item).trim() : String(item);
+      if (dropEmpty && !s)
+        continue;
+      out.push(s);
+    }
+    return out;
+  };
+  if (Array.isArray(val))
+    return { ok: true, value: normalize(val) };
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!trimmed)
+      return { ok: true, value: [] };
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed))
+          return { ok: true, value: normalize(parsed) };
+        return { ok: false, error: "JSON value must be an array of strings." };
+      } catch (err) {
+        return {
+          ok: false,
+          error: `Invalid JSON array: ${err instanceof Error ? err.message : String(err)}`
+        };
+      }
+    }
+    return { ok: true, value: normalize(trimmed.split(",")) };
+  }
+  return { ok: false, error: "Expected a string array (JSON array or comma-separated)." };
+}
+function parseJsonObjectInput(val) {
+  if (val && typeof val === "object" && !Array.isArray(val)) {
+    return { ok: true, value: val };
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return { ok: true, value: parsed };
+      }
+      return { ok: false, error: "Expected a JSON object." };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `Invalid JSON object: ${err instanceof Error ? err.message : String(err)}`
+      };
+    }
+  }
+  return { ok: false, error: "Expected an object or JSON object string." };
+}
+function isDangerousHtmlSignature(html) {
+  if (/<script\b/i.test(html))
+    return true;
+  if (/<iframe\b|<object\b|<embed\b/i.test(html))
+    return true;
+  if (/\son[a-z]+\s*=/i.test(html))
+    return true;
+  if (/javascript\s*:/i.test(html))
+    return true;
+  return false;
+}
+function parseExtPath(extPath) {
+  const trimmed = extPath.trim();
+  const slashIdx = trimmed.indexOf("/");
+  if (slashIdx === -1) {
+    return {
+      surfaceId: KNOWN_SURFACE_IDS.has(trimmed) ? trimmed : null,
+      hasSlash: false
+    };
+  }
+  const head = trimmed.slice(0, slashIdx);
+  const rest = trimmed.slice(slashIdx + 1);
+  const parts = rest ? rest.split("/") : [];
+  return {
+    surfaceId: head || null,
+    itemId: parts[0] || undefined,
+    field: parts[1] || undefined,
+    hasSlash: true
+  };
+}
+async function loadPersonaCatalog(spindle2, userId, store) {
+  const personaMap = new Map;
+  if (spindle2.permissions.has("personas")) {
+    try {
+      const res = await spindle2.personas.list({ limit: 200, userId });
+      for (const p of res.data) {
+        personaMap.set(p.id, p);
+      }
+    } catch {}
+  }
+  const seen = new Set;
+  const orderedPersonaIds = [];
+  for (const id of personaMap.keys()) {
+    seen.add(id);
+    orderedPersonaIds.push(id);
+  }
+  for (const id of Object.keys(store.personas)) {
+    if (id === GLOBAL_ADDONS_BUCKET_ID || seen.has(id))
+      continue;
+    seen.add(id);
+    orderedPersonaIds.push(id);
+  }
+  const labelFor = (id) => {
+    if (id === GLOBAL_ADDONS_BUCKET_ID)
+      return "Global Add-on Library";
+    const dto = personaMap.get(id);
+    return dto?.name ? `${dto.name}` : id;
+  };
+  return { personaMap, orderedPersonaIds, labelFor };
+}
+async function listBucketAddons(spindle2, deps, userId, bucketId, personaMap) {
+  const out = [];
+  if (!spindle2.permissions.has("personas"))
+    return out;
+  let globalList = [];
+  try {
+    const gRes = await spindle2.global_addons.list({ limit: 200, userId });
+    globalList = gRes.data.map((g) => ({ id: g.id, label: g.label || g.id }));
+  } catch {}
+  if (bucketId === GLOBAL_ADDONS_BUCKET_ID) {
+    for (const g of globalList) {
+      out.push({
+        key: makeAddonAssignmentKey("global", g.id),
+        kind: "global",
+        id: g.id,
+        label: g.label
+      });
+    }
+    return out;
+  }
+  let persona = personaMap.get(bucketId) ?? null;
+  if (!persona) {
+    try {
+      persona = await spindle2.personas.get(bucketId, userId) ?? null;
+    } catch {
+      persona = null;
+    }
+  }
+  if (!persona)
+    return out;
+  for (const a of deps.extractLocalAddons(persona)) {
+    out.push({
+      key: makeAddonAssignmentKey("local", a.id),
+      kind: "local",
+      id: a.id,
+      label: a.label
+    });
+  }
+  const gMap = new Map(globalList.map((g) => [g.id, g.label]));
+  for (const att of deps.extractAttachedGlobalAddons(persona)) {
+    out.push({
+      key: makeAddonAssignmentKey("global", att.id),
+      kind: "global",
+      id: att.id,
+      label: gMap.get(att.id) ?? att.id
+    });
+  }
+  return out;
+}
+function buildDocsTopics(grantedPermissions, userId, activePersona, activeChatId, orderedPersonaIds, labelFor) {
+  const personaLines = orderedPersonaIds.length ? orderedPersonaIds.map((id) => `- ${labelFor(id)} (${id})`).join(`
+`) : "- (none yet)";
+  return [
+    {
+      id: "overview",
+      title: "Persona Studio Phone Line Overview",
+      content: [
+        "# Persona Studio Overview",
+        "",
+        `Active User: ${userId}`,
+        `Active Persona: ${activePersona ? `${activePersona.name} (${activePersona.id})` : "none resolved"}`,
+        `Active Chat: ${activeChatId ?? "none"}`,
+        `Delegated Permissions: ${grantedPermissions.join(", ") || "none"}`,
+        "",
+        "Available Personas:",
+        personaLines,
+        "",
+        "Surfaces exposed over Phone Line:",
+        "- persona_studio.styles: Per-persona scoped CSS & HTML user-message signatures",
+        "- persona_studio.regexes: Per-persona regex rules synced into active chat",
+        "- persona_studio.addon_folders: Folders, add-on assignments, and auto-grouping",
+        "- persona_studio.expressions: Expression sprites and sidecar/council config",
+        "- persona_studio.gallery: Persona gallery items and per-chat alternate avatars",
+        "- persona_studio.docs: Read-only documentation topics"
+      ].join(`
+`)
+    },
+    {
+      id: "styles",
+      title: "persona_studio.styles Schema & CSS Scoping",
+      content: [
+        "# Scoped User-Message CSS & HTML Signatures",
+        "",
+        'Item ID: "<personaId>"',
+        "Fields:",
+        "- personaId (string, read-only)",
+        "- enabled (boolean, writable): activate style override",
+        "- forceImportant (boolean, writable): append !important to beat Lumithemes",
+        '- css (string, writable): sanitized via sanitizeUserCss() and scoped strictly to user messages (.mes[is_user="true"])',
+        "- signatureHtml (string, writable): HTML signature shown on user messages",
+        '- signaturePosition (string, writable): "message_footer", "message_body_after", or "message_body_before"',
+        "",
+        "Dangerous at-rules (@import, @charset), behavior:, expression(), and javascript: URLs are stripped automatically."
+      ].join(`
+`)
+    },
+    {
+      id: "regexes",
+      title: "persona_studio.regexes Schema & Chat Sync",
+      content: [
+        "# Persona-Attached Regex Rules",
+        "",
+        'Existing Rule Item ID: "<personaId>::<ruleId>"',
+        'Create New Rule: update_external(surface_id="persona_studio.regexes", item_id="<personaId>::__new__", field="create", value={ name, findRegex, replaceString, flags, placement, target })',
+        'Delete Rule: update_external(..., field="action", value="delete")',
+        "",
+        "Fields:",
+        "- personaId (read-only), ruleId (read-only), sourceScriptId (read-only)",
+        "- name (string), findRegex (string), replaceString (string), flags (string)",
+        '- placement (string[]): "user_input", "ai_output", "world_info", "reasoning"',
+        '- target (string): "prompt", "response", "display"',
+        "- minDepth (number|null), maxDepth (number|null), trimStrings (string[])",
+        '- runOnEdit (boolean), substituteMacros ("none"|"find"|"raw"|"escaped"|"after"), disabled (boolean), sortOrder (number), description (string)',
+        "",
+        "Native non-Persona-Studio regex scripts are excluded and never altered."
+      ].join(`
+`)
+    },
+    {
+      id: "addon_folders",
+      title: "persona_studio.addon_folders Schema & Keys",
+      content: [
+        "# Add-on Folders & Assignment Keys",
+        "",
+        `Bucket ID: "${GLOBAL_ADDONS_BUCKET_ID}" for Global Add-on Library, or "<personaId>" for a specific persona.`,
+        '- Assignment keys use "local:<addonId>" for local persona add-ons and "global:<addonId>" for global add-ons.',
+        '- Bucket item ("bucket::<bucketId>"): read folders, assignments, availableAddons, unassignedAddonKeys; write assignments, createFolder, deleteFolderId, or action="auto_group".',
+        '- Folder item ("folder::<bucketId>::<folderId>"): write name, color, collapsed, sortOrder, assignedAddonKeys, or action="delete".'
+      ].join(`
+`)
+    },
+    {
+      id: "expressions",
+      title: "persona_studio.expressions Schema",
+      content: [
+        "# Persona Expressions",
+        "",
+        '- Config item ("config::<personaId>"): mode ("manual" | "sidecar" | "council"), displayMode ("both" | "avatar_only" | "portrait_only"), sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel.',
+        '- Sprite item ("sprite::<personaId>::<expressionId>"): label, isFallback, isActiveInCurrentChat, imageId (read-only).'
+      ].join(`
+`)
+    },
+    {
+      id: "gallery",
+      title: "persona_studio.gallery Schema",
+      content: [
+        "# Persona Gallery & Alternate Avatars",
+        "",
+        '- Gallery item ("item::<personaId>::<itemId>"): title, caption, tags (string[]), favorite (boolean), promoteToAltAvatar (boolean), imageId (read-only).',
+        '- Alt avatar item ("avatar::<personaId>::<avatarId>"): label, isActiveForChat (boolean), imageId (read-only).'
+      ].join(`
+`)
+    }
+  ];
+}
+async function handleListItems(spindle2, deps, userId, surfaceId) {
+  const store = await deps.storeManager.read(userId);
+  const { orderedPersonaIds, labelFor } = await loadPersonaCatalog(spindle2, userId, store);
+  switch (surfaceId) {
+    case "persona_studio.styles": {
+      const items = orderedPersonaIds.map((pid) => {
+        const data = store.personas[pid];
+        const style = data?.messageStyle;
+        return {
+          id: pid,
+          label: `${labelFor(pid)} (${pid})`,
+          brief: {
+            enabled: style?.enabled ?? false,
+            forceImportant: style?.forceImportant ?? true,
+            cssChars: style?.css.length ?? 0,
+            hasSignature: Boolean(style?.signatureHtml.trim()),
+            signaturePosition: style?.signaturePosition ?? "message_footer"
+          }
+        };
+      });
+      return { items, total: items.length };
+    }
+    case "persona_studio.regexes": {
+      const items = [];
+      for (const pid of orderedPersonaIds) {
+        const data = store.personas[pid];
+        if (!data)
+          continue;
+        for (const r of data.regexRules) {
+          items.push({
+            id: `${pid}::${r.id}`,
+            label: `[${labelFor(pid)}] ${r.name}`,
+            brief: {
+              personaId: pid,
+              disabled: r.disabled,
+              findRegex: r.findRegex,
+              flags: r.flags,
+              target: r.target,
+              placement: r.placement
+            }
+          });
+        }
+      }
+      return { items, total: items.length };
+    }
+    case "persona_studio.addon_folders": {
+      const items = [];
+      const buckets = [GLOBAL_ADDONS_BUCKET_ID, ...orderedPersonaIds];
+      for (const bid of buckets) {
+        const data = store.personas[bid];
+        const folderCount = data?.addonFolders.length ?? 0;
+        const assignedCount = Object.keys(data?.addonFolderAssignments ?? {}).length;
+        items.push({
+          id: `bucket::${bid}`,
+          label: `[${labelFor(bid)}] Bucket Overview & Auto-Group`,
+          brief: {
+            kind: "bucket",
+            bucketId: bid,
+            folderCount,
+            assignedCount
+          }
+        });
+        for (const f of data?.addonFolders ?? []) {
+          const addonCount = Object.values(data.addonFolderAssignments).filter((fid) => fid === f.id).length;
+          items.push({
+            id: `folder::${bid}::${f.id}`,
+            label: `[${labelFor(bid)}] Folder: ${f.name}`,
+            brief: {
+              kind: "folder",
+              bucketId: bid,
+              addonCount,
+              color: f.color,
+              collapsed: f.collapsed
+            }
+          });
+        }
+      }
+      return { items, total: items.length };
+    }
+    case "persona_studio.expressions": {
+      const items = [];
+      const activeChatId = await deps.resolveActiveChatId(userId);
+      const chatState = activeChatId ? store.chats[activeChatId] : undefined;
+      for (const pid of orderedPersonaIds) {
+        const data = store.personas[pid];
+        items.push({
+          id: `config::${pid}`,
+          label: `[${labelFor(pid)}] Expression Config`,
+          brief: {
+            kind: "config",
+            personaId: pid,
+            mode: data?.expressionConfig.mode ?? "manual",
+            displayMode: data?.expressionConfig.displayMode ?? "both",
+            spriteCount: data?.expressions.length ?? 0,
+            activeLabel: chatState?.activeExpressionByPersona[pid] ?? null
+          }
+        });
+        for (const expr of data?.expressions ?? []) {
+          items.push({
+            id: `sprite::${pid}::${expr.id}`,
+            label: `[${labelFor(pid)}] Sprite: ${expr.label}`,
+            brief: {
+              kind: "sprite",
+              personaId: pid,
+              isFallback: data?.expressionConfig.fallbackLabel === expr.label,
+              imageId: expr.imageId
+            }
+          });
+        }
+      }
+      return { items, total: items.length };
+    }
+    case "persona_studio.gallery": {
+      const items = [];
+      const activeChatId = await deps.resolveActiveChatId(userId);
+      const chatState = activeChatId ? store.chats[activeChatId] : undefined;
+      for (const pid of orderedPersonaIds) {
+        const data = store.personas[pid];
+        if (!data)
+          continue;
+        for (const g of data.gallery) {
+          items.push({
+            id: `item::${pid}::${g.id}`,
+            label: `[${labelFor(pid)}] Gallery: ${g.title}`,
+            brief: {
+              kind: "gallery_item",
+              personaId: pid,
+              favorite: g.favorite,
+              tags: g.tags,
+              imageId: g.imageId
+            }
+          });
+        }
+        const activeAvatarId = chatState?.activeAltAvatarByPersona[pid] ?? null;
+        for (const av of data.altAvatars) {
+          items.push({
+            id: `avatar::${pid}::${av.id}`,
+            label: `[${labelFor(pid)}] Alt Avatar: ${av.label}`,
+            brief: {
+              kind: "alt_avatar",
+              personaId: pid,
+              activeInChat: activeAvatarId === av.id,
+              imageId: av.imageId
+            }
+          });
+        }
+      }
+      return { items, total: items.length };
+    }
+    case "persona_studio.docs": {
+      const activePersona = await deps.resolveActivePersona(userId);
+      const activeChatId = await deps.resolveActiveChatId(userId);
+      const granted = await spindle2.permissions.getGranted();
+      const docs = buildDocsTopics(granted, userId, activePersona, activeChatId, orderedPersonaIds, labelFor);
+      return {
+        items: docs.map((d) => ({
+          id: d.id,
+          label: d.title,
+          brief: { topicId: d.id, readOnly: true }
+        })),
+        total: docs.length
+      };
+    }
+    default:
+      throw new Error(`Unknown surface "${surfaceId}".`);
+  }
+}
+async function readFullItem(spindle2, deps, userId, surfaceId, itemId) {
+  const store = await deps.storeManager.read(userId);
+  const { personaMap, orderedPersonaIds, labelFor } = await loadPersonaCatalog(spindle2, userId, store);
+  switch (surfaceId) {
+    case "persona_studio.styles": {
+      if (!orderedPersonaIds.includes(itemId)) {
+        throw new Error(`Persona "${itemId}" not found.`);
+      }
+      const data = getOrCreatePersonaData({ ...store, personas: { ...store.personas } }, itemId);
+      return {
+        item: {
+          personaId: itemId,
+          enabled: data.messageStyle.enabled,
+          forceImportant: data.messageStyle.forceImportant,
+          css: data.messageStyle.css,
+          signatureHtml: data.messageStyle.signatureHtml,
+          signaturePosition: data.messageStyle.signaturePosition
+        },
+        meta: { personaName: labelFor(itemId) }
+      };
+    }
+    case "persona_studio.regexes": {
+      const sep = itemId.indexOf("::");
+      if (sep === -1) {
+        throw new Error(`Invalid regex item ID "${itemId}". Expected "<personaId>::<ruleId>".`);
+      }
+      const pid = itemId.slice(0, sep);
+      const rid = itemId.slice(sep + 2);
+      if (rid === "__new__") {
+        if (!orderedPersonaIds.includes(pid)) {
+          throw new Error(`Persona "${pid}" not found.`);
+        }
+        return {
+          item: {
+            personaId: pid,
+            ruleId: "__new__",
+            name: "",
+            findRegex: "",
+            replaceString: "",
+            flags: "g",
+            placement: ["user_input", "ai_output"],
+            target: "display",
+            minDepth: null,
+            maxDepth: null,
+            trimStrings: [],
+            runOnEdit: false,
+            substituteMacros: "none",
+            disabled: false,
+            sortOrder: store.personas[pid]?.regexRules.length ?? 0,
+            description: "",
+            sourceScriptId: null,
+            create: null,
+            action: null
+          },
+          meta: { template: true, personaName: labelFor(pid) }
+        };
+      }
+      const data = store.personas[pid];
+      const rule = data?.regexRules.find((r) => r.id === rid);
+      if (!rule) {
+        throw new Error(`Regex rule "${itemId}" not found.`);
+      }
+      return {
+        item: {
+          personaId: pid,
+          ruleId: rule.id,
+          name: rule.name,
+          findRegex: rule.findRegex,
+          replaceString: rule.replaceString,
+          flags: rule.flags,
+          placement: [...rule.placement],
+          target: rule.target,
+          minDepth: rule.minDepth,
+          maxDepth: rule.maxDepth,
+          trimStrings: [...rule.trimStrings],
+          runOnEdit: rule.runOnEdit,
+          substituteMacros: rule.substituteMacros,
+          disabled: rule.disabled,
+          sortOrder: rule.sortOrder,
+          description: rule.description,
+          sourceScriptId: rule.sourceScriptId,
+          action: null
+        },
+        meta: { personaName: labelFor(pid) }
+      };
+    }
+    case "persona_studio.addon_folders": {
+      if (itemId.startsWith("bucket::")) {
+        const bid = itemId.slice("bucket::".length);
+        if (bid !== GLOBAL_ADDONS_BUCKET_ID && !orderedPersonaIds.includes(bid)) {
+          throw new Error(`Bucket "${bid}" not found.`);
+        }
+        const data = store.personas[bid];
+        const available = await listBucketAddons(spindle2, deps, userId, bid, personaMap);
+        const assignments = { ...data?.addonFolderAssignments ?? {} };
+        const unassignedAddonKeys = available.filter((a) => !assignments[a.key]).map((a) => a.key);
+        return {
+          item: {
+            bucketId: bid,
+            folders: (data?.addonFolders ?? []).map((f) => ({ ...f })),
+            assignments,
+            availableAddons: available,
+            unassignedAddonKeys,
+            createFolder: null,
+            deleteFolderId: null,
+            action: null
+          },
+          meta: { bucketLabel: labelFor(bid) }
+        };
+      }
+      if (itemId.startsWith("folder::")) {
+        const rest = itemId.slice("folder::".length);
+        const sep = rest.indexOf("::");
+        if (sep === -1) {
+          throw new Error(`Invalid folder item ID "${itemId}".`);
+        }
+        const bid = rest.slice(0, sep);
+        const fid = rest.slice(sep + 2);
+        const data = store.personas[bid];
+        const folder = data?.addonFolders.find((f) => f.id === fid);
+        if (!folder) {
+          throw new Error(`Folder "${itemId}" not found.`);
+        }
+        const assignedAddonKeys = Object.entries(data.addonFolderAssignments).filter(([, targetFid]) => targetFid === fid).map(([k]) => k).sort();
+        return {
+          item: {
+            bucketId: bid,
+            folderId: folder.id,
+            name: folder.name,
+            color: folder.color,
+            collapsed: folder.collapsed,
+            sortOrder: folder.sortOrder,
+            assignedAddonKeys,
+            action: null
+          },
+          meta: { bucketLabel: labelFor(bid) }
+        };
+      }
+      throw new Error(`Invalid add-on folder item ID "${itemId}".`);
+    }
+    case "persona_studio.expressions": {
+      const activeChatId = await deps.resolveActiveChatId(userId);
+      const chatState = activeChatId ? store.chats[activeChatId] : undefined;
+      if (itemId.startsWith("config::")) {
+        const pid = itemId.slice("config::".length);
+        if (!orderedPersonaIds.includes(pid)) {
+          throw new Error(`Persona "${pid}" not found.`);
+        }
+        const data = getOrCreatePersonaData({ ...store, personas: { ...store.personas } }, pid);
+        const cfg = data.expressionConfig;
+        return {
+          item: {
+            personaId: pid,
+            mode: cfg.mode,
+            displayMode: cfg.displayMode,
+            sidecarConnectionId: cfg.sidecarConnectionId,
+            sidecarModel: cfg.sidecarModel,
+            fallbackLabel: cfg.fallbackLabel,
+            portraitVisible: cfg.portraitVisible,
+            queuedNextLabel: chatState?.queuedNextExpressionByPersona[pid] ?? null,
+            activeLabel: chatState?.activeExpressionByPersona[pid] ?? null
+          },
+          meta: {
+            personaName: labelFor(pid),
+            activeChatId,
+            availableLabels: data.expressions.map((e) => e.label)
+          }
+        };
+      }
+      if (itemId.startsWith("sprite::")) {
+        const rest = itemId.slice("sprite::".length);
+        const sep = rest.indexOf("::");
+        if (sep === -1) {
+          throw new Error(`Invalid expression item ID "${itemId}".`);
+        }
+        const pid = rest.slice(0, sep);
+        const eid = rest.slice(sep + 2);
+        const data = store.personas[pid];
+        const expr = data?.expressions.find((e) => e.id === eid);
+        if (!expr) {
+          throw new Error(`Expression sprite "${itemId}" not found.`);
+        }
+        return {
+          item: {
+            personaId: pid,
+            expressionId: expr.id,
+            label: expr.label,
+            imageId: expr.imageId,
+            isFallback: data.expressionConfig.fallbackLabel === expr.label,
+            isActiveInCurrentChat: chatState?.activeExpressionByPersona[pid] === expr.label
+          },
+          meta: { personaName: labelFor(pid), activeChatId }
+        };
+      }
+      throw new Error(`Invalid expression item ID "${itemId}".`);
+    }
+    case "persona_studio.gallery": {
+      const activeChatId = await deps.resolveActiveChatId(userId);
+      const chatState = activeChatId ? store.chats[activeChatId] : undefined;
+      if (itemId.startsWith("item::")) {
+        const rest = itemId.slice("item::".length);
+        const sep = rest.indexOf("::");
+        if (sep === -1) {
+          throw new Error(`Invalid gallery item ID "${itemId}".`);
+        }
+        const pid = rest.slice(0, sep);
+        const gid = rest.slice(sep + 2);
+        const data = store.personas[pid];
+        const item = data?.gallery.find((g) => g.id === gid);
+        if (!item) {
+          throw new Error(`Gallery item "${itemId}" not found.`);
+        }
+        return {
+          item: {
+            personaId: pid,
+            itemId: item.id,
+            imageId: item.imageId,
+            title: item.title,
+            caption: item.caption,
+            tags: [...item.tags],
+            favorite: item.favorite,
+            promoteToAltAvatar: data.altAvatars.some((a) => a.imageId === item.imageId)
+          },
+          meta: { personaName: labelFor(pid) }
+        };
+      }
+      if (itemId.startsWith("avatar::")) {
+        const rest = itemId.slice("avatar::".length);
+        const sep = rest.indexOf("::");
+        if (sep === -1) {
+          throw new Error(`Invalid avatar item ID "${itemId}".`);
+        }
+        const pid = rest.slice(0, sep);
+        const aid = rest.slice(sep + 2);
+        const data = store.personas[pid];
+        const avatar = data?.altAvatars.find((a) => a.id === aid);
+        if (!avatar) {
+          throw new Error(`Alternate avatar "${itemId}" not found.`);
+        }
+        return {
+          item: {
+            personaId: pid,
+            avatarId: avatar.id,
+            imageId: avatar.imageId,
+            label: avatar.label,
+            isActiveForChat: chatState?.activeAltAvatarByPersona[pid] === avatar.id
+          },
+          meta: { personaName: labelFor(pid), activeChatId }
+        };
+      }
+      throw new Error(`Invalid gallery item ID "${itemId}".`);
+    }
+    case "persona_studio.docs": {
+      const activePersona = await deps.resolveActivePersona(userId);
+      const activeChatId = await deps.resolveActiveChatId(userId);
+      const granted = await spindle2.permissions.getGranted();
+      const docs = buildDocsTopics(granted, userId, activePersona, activeChatId, orderedPersonaIds, labelFor);
+      const found = docs.find((d) => d.id === itemId);
+      if (!found) {
+        throw new Error(`Doc topic "${itemId}" not found.`);
+      }
+      return {
+        item: {
+          id: found.id,
+          title: found.title,
+          content: found.content
+        }
+      };
+    }
+    default:
+      throw new Error(`Unknown surface "${surfaceId}".`);
+  }
+}
+async function handleReadItem(spindle2, deps, userId, surfaceId, itemId, field) {
+  const res = await readFullItem(spindle2, deps, userId, surfaceId, itemId);
+  if (field !== undefined) {
+    if (!Object.hasOwn(res.item, field)) {
+      throw new Error(`Unknown field "${field}" on ${surfaceId}/${itemId}.`);
+    }
+    return { value: res.item[field], ...res.meta ? { meta: res.meta } : {} };
+  }
+  return { value: res.item, ...res.meta ? { meta: res.meta } : {} };
+}
+async function handleWriteField(spindle2, deps, userId, surfaceId, itemId, field, value) {
+  if (surfaceId === "persona_studio.docs") {
+    return { ok: false, error: "Surface persona_studio.docs is read-only." };
+  }
+  if (!KNOWN_SURFACE_IDS.has(surfaceId)) {
+    return { ok: false, error: `Unknown surface "${surfaceId}".` };
+  }
+  if (READ_ONLY_FIELDS_BY_SURFACE[surfaceId]?.has(field)) {
+    return { ok: false, error: `Field "${field}" on ${surfaceId} is read-only.` };
+  }
+  const preReadStore = await deps.storeManager.read(userId);
+  const { orderedPersonaIds } = await loadPersonaCatalog(spindle2, userId, preReadStore);
+  if (surfaceId === "persona_studio.styles") {
+    if (!orderedPersonaIds.includes(itemId)) {
+      return { ok: false, error: `Persona "${itemId}" not found.` };
+    }
+    let writeErr = null;
+    const { store } = await deps.storeManager.mutate(userId, (s) => {
+      const data = getOrCreatePersonaData(s, itemId);
+      switch (field) {
+        case "enabled": {
+          const parsed = coerceBoolean(value);
+          if (!parsed.ok) {
+            writeErr = parsed.error;
+            return;
+          }
+          data.messageStyle.enabled = parsed.value;
+          break;
+        }
+        case "forceImportant": {
+          const parsed = coerceBoolean(value);
+          if (!parsed.ok) {
+            writeErr = parsed.error;
+            return;
+          }
+          data.messageStyle.forceImportant = parsed.value;
+          break;
+        }
+        case "css": {
+          if (typeof value !== "string") {
+            writeErr = "CSS must be a string.";
+            return;
+          }
+          data.messageStyle.css = sanitizeUserCss(value).css;
+          break;
+        }
+        case "signatureHtml": {
+          if (typeof value !== "string") {
+            writeErr = "signatureHtml must be a string.";
+            return;
+          }
+          if (isDangerousHtmlSignature(value)) {
+            writeErr = "Signature HTML cannot contain <script>, embedded objects, event handlers, or javascript: URLs.";
+            return;
+          }
+          data.messageStyle.signatureHtml = value;
+          break;
+        }
+        case "signaturePosition": {
+          if (typeof value !== "string") {
+            writeErr = 'signaturePosition must be "message_footer", "message_body_after", or "message_body_before".';
+            return;
+          }
+          const norm = value.trim().toLowerCase();
+          if (!VALID_SIGNATURE_POSITIONS.includes(norm)) {
+            writeErr = `Invalid signaturePosition "${value}". Allowed: ${VALID_SIGNATURE_POSITIONS.join(", ")}.`;
+            return;
+          }
+          data.messageStyle.signaturePosition = norm;
+          break;
+        }
+        default:
+          writeErr = `Unsupported field "${field}" on persona_studio.styles.`;
+      }
+    });
+    if (writeErr)
+      return { ok: false, error: writeErr };
+    const chatId = await deps.resolveActiveChatId(userId);
+    const activePersona = await deps.resolveActivePersona(userId);
+    deps.pushMacroValues(store, activePersona?.id ?? itemId, chatId);
+    await deps.pushSnapshotToUser(userId, { notice: `LumiAgent updated styles for persona ${itemId}.` });
+    return { ok: true };
+  }
+  if (surfaceId === "persona_studio.regexes") {
+    const sep = itemId.indexOf("::");
+    if (sep === -1) {
+      return { ok: false, error: `Invalid regex item ID "${itemId}". Expected "<personaId>::<ruleId>".` };
+    }
+    const pid = itemId.slice(0, sep);
+    const rid = itemId.slice(sep + 2);
+    if (rid === "__new__" && field === "create") {
+      if (!orderedPersonaIds.includes(pid)) {
+        return { ok: false, error: `Persona "${pid}" not found.` };
+      }
+      const parsedObj = parseJsonObjectInput(value);
+      if (!parsedObj.ok)
+        return { ok: false, error: parsedObj.error };
+      const spec = parsedObj.value;
+      const name = typeof spec.name === "string" ? spec.name.trim() : "";
+      const findRegex = typeof spec.findRegex === "string" ? spec.findRegex : "";
+      const flags = typeof spec.flags === "string" ? spec.flags : "g";
+      if (!name)
+        return { ok: false, error: "Regex rule name is required." };
+      if (!findRegex.trim())
+        return { ok: false, error: "findRegex pattern is required." };
+      try {
+        new RegExp(findRegex, flags);
+      } catch (err) {
+        return {
+          ok: false,
+          error: `Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}`
+        };
+      }
+      let placement = ["user_input", "ai_output"];
+      if (spec.placement !== undefined) {
+        const arr = coerceStringArray(spec.placement);
+        if (!arr.ok)
+          return { ok: false, error: arr.error };
+        const invalid = arr.value.filter((p) => !VALID_PLACEMENTS.includes(p));
+        if (invalid.length > 0) {
+          return { ok: false, error: `Invalid placement(s): ${invalid.join(", ")}` };
+        }
+        if (arr.value.length > 0)
+          placement = arr.value;
+      }
+      const target = typeof spec.target === "string" && VALID_TARGETS.includes(spec.target) ? spec.target : "display";
+      const now = Date.now();
+      const { store: store2 } = await deps.storeManager.mutate(userId, (s) => {
+        const data = getOrCreatePersonaData(s, pid);
+        const newRule = {
+          id: `prx_${crypto.randomUUID().slice(0, 10)}`,
+          name,
+          findRegex,
+          replaceString: typeof spec.replaceString === "string" ? spec.replaceString : "",
+          flags,
+          placement,
+          target,
+          minDepth: typeof spec.minDepth === "number" ? Math.trunc(spec.minDepth) : null,
+          maxDepth: typeof spec.maxDepth === "number" ? Math.trunc(spec.maxDepth) : null,
+          trimStrings: Array.isArray(spec.trimStrings) ? spec.trimStrings.map((t) => String(t)) : [],
+          runOnEdit: Boolean(spec.runOnEdit),
+          substituteMacros: typeof spec.substituteMacros === "string" && VALID_MACRO_MODES.includes(spec.substituteMacros) ? spec.substituteMacros : "none",
+          disabled: Boolean(spec.disabled),
+          sortOrder: typeof spec.sortOrder === "number" ? Math.trunc(spec.sortOrder) : data.regexRules.length,
+          description: typeof spec.description === "string" ? spec.description : "",
+          sourceScriptId: null,
+          createdAt: now,
+          updatedAt: now
+        };
+        data.regexRules.push(newRule);
+      });
+      const chatId2 = await deps.resolveActiveChatId(userId);
+      const activePersona2 = await deps.resolveActivePersona(userId);
+      deps.pushMacroValues(store2, activePersona2?.id ?? pid, chatId2);
+      await deps.pushSnapshotToUser(userId, {
+        explicitChatId: chatId2,
+        syncRegex: true,
+        notice: `LumiAgent added regex "${name}".`
+      });
+      return { ok: true };
+    }
+    let writeErr = null;
+    const { store } = await deps.storeManager.mutate(userId, (s) => {
+      const data = s.personas[pid];
+      const idx = data?.regexRules.findIndex((r) => r.id === rid) ?? -1;
+      if (!data || idx === -1) {
+        writeErr = `Regex rule "${itemId}" not found.`;
+        return;
+      }
+      const rule = data.regexRules[idx];
+      const now = Date.now();
+      switch (field) {
+        case "action": {
+          if (typeof value === "string" && value.trim().toLowerCase() === "delete") {
+            data.regexRules.splice(idx, 1);
+            return;
+          }
+          writeErr = `Unsupported action "${String(value)}" on regex rule.`;
+          return;
+        }
+        case "name": {
+          if (typeof value !== "string" || !value.trim()) {
+            writeErr = "Regex name must be a non-empty string.";
+            return;
+          }
+          rule.name = value.trim();
+          break;
+        }
+        case "findRegex": {
+          if (typeof value !== "string" || !value.trim()) {
+            writeErr = "findRegex must be a non-empty string.";
+            return;
+          }
+          try {
+            new RegExp(value, rule.flags || "g");
+          } catch (err) {
+            writeErr = `Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}`;
+            return;
+          }
+          rule.findRegex = value;
+          break;
+        }
+        case "replaceString": {
+          if (typeof value !== "string") {
+            writeErr = "replaceString must be a string.";
+            return;
+          }
+          rule.replaceString = value;
+          break;
+        }
+        case "flags": {
+          if (typeof value !== "string") {
+            writeErr = "flags must be a string.";
+            return;
+          }
+          const cleaned = value.trim();
+          try {
+            new RegExp(rule.findRegex, cleaned);
+          } catch (err) {
+            writeErr = `Invalid regex flags "${cleaned}": ${err instanceof Error ? err.message : String(err)}`;
+            return;
+          }
+          rule.flags = cleaned;
+          break;
+        }
+        case "placement": {
+          const parsed = coerceStringArray(value);
+          if (!parsed.ok) {
+            writeErr = parsed.error;
+            return;
+          }
+          const invalid = parsed.value.filter((p) => !VALID_PLACEMENTS.includes(p));
+          if (invalid.length > 0) {
+            writeErr = `Invalid placement(s): ${invalid.join(", ")}. Allowed: ${VALID_PLACEMENTS.join(", ")}.`;
+            return;
+          }
+          if (parsed.value.length === 0) {
+            writeErr = "placement must contain at least one entry.";
+            return;
+          }
+          rule.placement = parsed.value;
+          break;
+        }
+        case "target": {
+          if (typeof value !== "string") {
+            writeErr = 'target must be "prompt", "response", or "display".';
+            return;
+          }
+          const norm = value.trim().toLowerCase();
+          if (!VALID_TARGETS.includes(norm)) {
+            writeErr = `Invalid target "${value}". Allowed: prompt, response, display.`;
+            return;
+          }
+          rule.target = norm;
+          break;
+        }
+        case "minDepth":
+        case "maxDepth": {
+          const parsed = coerceNullableInt(value, true);
+          if (!parsed.ok) {
+            writeErr = parsed.error;
+            return;
+          }
+          if (field === "minDepth")
+            rule.minDepth = parsed.value;
+          else
+            rule.maxDepth = parsed.value;
+          break;
+        }
+        case "trimStrings": {
+          const parsed = coerceStringArray(value, { trimItems: false, dropEmpty: false });
+          if (!parsed.ok) {
+            writeErr = parsed.error;
+            return;
+          }
+          rule.trimStrings = parsed.value;
+          break;
+        }
+        case "runOnEdit":
+        case "disabled": {
+          const parsed = coerceBoolean(value);
+          if (!parsed.ok) {
+            writeErr = parsed.error;
+            return;
+          }
+          if (field === "runOnEdit")
+            rule.runOnEdit = parsed.value;
+          else
+            rule.disabled = parsed.value;
+          break;
+        }
+        case "substituteMacros": {
+          if (typeof value !== "string") {
+            writeErr = 'substituteMacros must be "none", "find", "raw", "escaped", or "after".';
+            return;
+          }
+          const norm = value.trim().toLowerCase();
+          if (!VALID_MACRO_MODES.includes(norm)) {
+            writeErr = `Invalid substituteMacros "${value}". Allowed: ${VALID_MACRO_MODES.join(", ")}.`;
+            return;
+          }
+          rule.substituteMacros = norm;
+          break;
+        }
+        case "sortOrder": {
+          const parsed = coerceNullableInt(value, false);
+          if (!parsed.ok || parsed.value === null) {
+            writeErr = parsed.ok ? "sortOrder cannot be null." : parsed.error;
+            return;
+          }
+          rule.sortOrder = parsed.value;
+          break;
+        }
+        case "description": {
+          if (typeof value !== "string") {
+            writeErr = "description must be a string.";
+            return;
+          }
+          rule.description = value;
+          break;
+        }
+        default:
+          writeErr = `Unsupported field "${field}" on persona_studio.regexes.`;
+          return;
+      }
+      rule.updatedAt = now;
+    });
+    if (writeErr)
+      return { ok: false, error: writeErr };
+    const chatId = await deps.resolveActiveChatId(userId);
+    const activePersona = await deps.resolveActivePersona(userId);
+    deps.pushMacroValues(store, activePersona?.id ?? pid, chatId);
+    await deps.pushSnapshotToUser(userId, {
+      explicitChatId: chatId,
+      syncRegex: true,
+      notice: "LumiAgent updated persona regexes."
+    });
+    return { ok: true };
+  }
+  if (surfaceId === "persona_studio.addon_folders") {
+    if (itemId.startsWith("bucket::")) {
+      const bid = itemId.slice("bucket::".length);
+      if (bid !== GLOBAL_ADDONS_BUCKET_ID && !orderedPersonaIds.includes(bid)) {
+        return { ok: false, error: `Bucket "${bid}" not found.` };
+      }
+      if (field === "action") {
+        if (typeof value === "string" && value.trim().toLowerCase() === "auto_group") {
+          try {
+            await deps.autoGroupBucketAddons(userId, bid);
+            return { ok: true };
+          } catch (err) {
+            return { ok: false, error: err instanceof Error ? err.message : String(err) };
+          }
+        }
+        return { ok: false, error: `Unsupported bucket action "${String(value)}". Expected "auto_group".` };
+      }
+      if (field === "createFolder") {
+        let name = "";
+        let color = "#8b7cf8";
+        if (typeof value === "string" && !value.trim().startsWith("{")) {
+          name = value.trim();
+        } else {
+          const parsed = parseJsonObjectInput(value);
+          if (!parsed.ok)
+            return { ok: false, error: parsed.error };
+          name = typeof parsed.value.name === "string" ? parsed.value.name.trim() : "";
+          if (typeof parsed.value.color === "string" && parsed.value.color.trim()) {
+            color = parsed.value.color.trim();
+          }
+        }
+        if (!name)
+          return { ok: false, error: "Folder name cannot be empty." };
+        const { store } = await deps.storeManager.mutate(userId, (s) => {
+          const data = getOrCreatePersonaData(s, bid);
+          const folder = {
+            id: `fld_${crypto.randomUUID().slice(0, 10)}`,
+            name,
+            color,
+            collapsed: false,
+            sortOrder: data.addonFolders.length
+          };
+          data.addonFolders.push(folder);
+        });
+        const chatId = await deps.resolveActiveChatId(userId);
+        const activePersona = await deps.resolveActivePersona(userId);
+        deps.pushMacroValues(store, activePersona?.id ?? null, chatId);
+        await deps.pushSnapshotToUser(userId, { notice: `LumiAgent created add-on folder "${name}".` });
+        return { ok: true };
+      }
+      if (field === "deleteFolderId") {
+        if (typeof value !== "string" || !value.trim()) {
+          return { ok: false, error: "deleteFolderId must be a folder ID string." };
+        }
+        const targetFid = value.trim();
+        let found = false;
+        await deps.storeManager.mutate(userId, (s) => {
+          const data = getOrCreatePersonaData(s, bid);
+          const before = data.addonFolders.length;
+          data.addonFolders = data.addonFolders.filter((f) => f.id !== targetFid);
+          found = data.addonFolders.length !== before;
+          if (!found)
+            return;
+          for (const [k, fid] of Object.entries(data.addonFolderAssignments)) {
+            if (fid === targetFid)
+              delete data.addonFolderAssignments[k];
+          }
+        });
+        if (!found)
+          return { ok: false, error: `Folder "${targetFid}" not found in bucket "${bid}".` };
+        await deps.pushSnapshotToUser(userId, { notice: "LumiAgent deleted add-on folder." });
+        return { ok: true };
+      }
+      if (field === "assignments") {
+        const parsed = parseJsonObjectInput(value);
+        if (!parsed.ok)
+          return { ok: false, error: parsed.error };
+        let writeErr = null;
+        await deps.storeManager.mutate(userId, (s) => {
+          const data = getOrCreatePersonaData(s, bid);
+          const validFolderIds = new Set(data.addonFolders.map((f) => f.id));
+          for (const [addonKey, target] of Object.entries(parsed.value)) {
+            if (!addonKey.startsWith("local:") && !addonKey.startsWith("global:")) {
+              writeErr = `Invalid add-on key "${addonKey}". Expected "local:<id>" or "global:<id>".`;
+              return;
+            }
+            if (target === null || target === "") {
+              delete data.addonFolderAssignments[addonKey];
+              continue;
+            }
+            if (typeof target !== "string" || !validFolderIds.has(target)) {
+              writeErr = `Unknown target folder ID "${String(target)}" for "${addonKey}".`;
+              return;
+            }
+            data.addonFolderAssignments[addonKey] = target;
+          }
+        });
+        if (writeErr)
+          return { ok: false, error: writeErr };
+        await deps.pushSnapshotToUser(userId, { notice: "LumiAgent updated add-on folder assignments." });
+        return { ok: true };
+      }
+      return { ok: false, error: `Unsupported field "${field}" on bucket:: item.` };
+    }
+    if (itemId.startsWith("folder::")) {
+      const rest = itemId.slice("folder::".length);
+      const sep = rest.indexOf("::");
+      if (sep === -1)
+        return { ok: false, error: `Invalid folder item ID "${itemId}".` };
+      const bid = rest.slice(0, sep);
+      const fid = rest.slice(sep + 2);
+      let writeErr = null;
+      await deps.storeManager.mutate(userId, (s) => {
+        const data = s.personas[bid];
+        const idx = data?.addonFolders.findIndex((f) => f.id === fid) ?? -1;
+        if (!data || idx === -1) {
+          writeErr = `Folder "${itemId}" not found.`;
+          return;
+        }
+        const folder = data.addonFolders[idx];
+        switch (field) {
+          case "action": {
+            if (typeof value === "string" && value.trim().toLowerCase() === "delete") {
+              data.addonFolders.splice(idx, 1);
+              for (const [k, targetFid] of Object.entries(data.addonFolderAssignments)) {
+                if (targetFid === fid)
+                  delete data.addonFolderAssignments[k];
+              }
+              return;
+            }
+            writeErr = `Unsupported action "${String(value)}" on folder.`;
+            return;
+          }
+          case "name": {
+            if (typeof value !== "string" || !value.trim()) {
+              writeErr = "Folder name must be non-empty.";
+              return;
+            }
+            folder.name = value.trim();
+            break;
+          }
+          case "color": {
+            if (typeof value !== "string" || !value.trim()) {
+              writeErr = "Folder color must be a non-empty CSS color string.";
+              return;
+            }
+            folder.color = value.trim().slice(0, 40);
+            break;
+          }
+          case "collapsed": {
+            const parsed = coerceBoolean(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            folder.collapsed = parsed.value;
+            break;
+          }
+          case "sortOrder": {
+            const parsed = coerceNullableInt(value, false);
+            if (!parsed.ok || parsed.value === null) {
+              writeErr = parsed.ok ? "sortOrder cannot be null." : parsed.error;
+              return;
+            }
+            folder.sortOrder = parsed.value;
+            break;
+          }
+          case "assignedAddonKeys": {
+            const parsed = coerceStringArray(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            for (const key of parsed.value) {
+              if (!key.startsWith("local:") && !key.startsWith("global:")) {
+                writeErr = `Invalid add-on key "${key}". Expected "local:<id>" or "global:<id>".`;
+                return;
+              }
+            }
+            for (const [k, targetFid] of Object.entries(data.addonFolderAssignments)) {
+              if (targetFid === fid)
+                delete data.addonFolderAssignments[k];
+            }
+            for (const key of parsed.value) {
+              data.addonFolderAssignments[key] = fid;
+            }
+            break;
+          }
+          default:
+            writeErr = `Unsupported field "${field}" on folder:: item.`;
+        }
+      });
+      if (writeErr)
+        return { ok: false, error: writeErr };
+      await deps.pushSnapshotToUser(userId, { notice: "LumiAgent updated add-on folder." });
+      return { ok: true };
+    }
+    return { ok: false, error: `Invalid add-on folder item ID "${itemId}".` };
+  }
+  if (surfaceId === "persona_studio.expressions") {
+    const activeChatId = await deps.resolveActiveChatId(userId);
+    if (itemId.startsWith("config::")) {
+      const pid = itemId.slice("config::".length);
+      if (!orderedPersonaIds.includes(pid))
+        return { ok: false, error: `Persona "${pid}" not found.` };
+      let writeErr = null;
+      const { store } = await deps.storeManager.mutate(userId, (s) => {
+        const data = getOrCreatePersonaData(s, pid);
+        const cfg = data.expressionConfig;
+        switch (field) {
+          case "mode": {
+            if (typeof value !== "string") {
+              writeErr = "mode must be a string.";
+              return;
+            }
+            const norm = value.trim().toLowerCase();
+            if (!VALID_EXPRESSION_MODES.includes(norm)) {
+              writeErr = `Invalid mode "${value}". Allowed: ${VALID_EXPRESSION_MODES.join(", ")}.`;
+              return;
+            }
+            cfg.mode = norm;
+            break;
+          }
+          case "displayMode": {
+            if (typeof value !== "string") {
+              writeErr = "displayMode must be a string.";
+              return;
+            }
+            const norm = value.trim().toLowerCase();
+            if (!VALID_DISPLAY_MODES.includes(norm)) {
+              writeErr = `Invalid displayMode "${value}". Allowed: ${VALID_DISPLAY_MODES.join(", ")}.`;
+              return;
+            }
+            cfg.displayMode = norm;
+            break;
+          }
+          case "sidecarConnectionId": {
+            const parsed = coerceNullableString(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            cfg.sidecarConnectionId = parsed.value;
+            break;
+          }
+          case "sidecarModel": {
+            const parsed = coerceNullableString(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            cfg.sidecarModel = parsed.value;
+            break;
+          }
+          case "portraitVisible": {
+            const parsed = coerceBoolean(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            cfg.portraitVisible = parsed.value;
+            break;
+          }
+          case "fallbackLabel": {
+            const parsed = coerceNullableString(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            if (parsed.value === null) {
+              cfg.fallbackLabel = null;
+            } else {
+              const matched = data.expressions.find((e) => e.label.toLowerCase() === parsed.value.toLowerCase());
+              cfg.fallbackLabel = matched?.label ?? normalizeExpressionLabel(parsed.value);
+            }
+            break;
+          }
+          case "queuedNextLabel":
+          case "activeLabel": {
+            if (!activeChatId) {
+              writeErr = "No active chat available for setting chat expression state.";
+              return;
+            }
+            const parsed = coerceNullableString(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            const chatState = getOrCreateChatState(s, activeChatId);
+            const targetMap = field === "queuedNextLabel" ? chatState.queuedNextExpressionByPersona : chatState.activeExpressionByPersona;
+            if (parsed.value === null) {
+              delete targetMap[pid];
+            } else {
+              const matched = data.expressions.find((e) => e.label.toLowerCase() === parsed.value.toLowerCase());
+              if (!matched && data.expressions.length > 0) {
+                writeErr = `Expression "${parsed.value}" does not match any uploaded sprite for persona "${pid}".`;
+                return;
+              }
+              targetMap[pid] = matched?.label ?? normalizeExpressionLabel(parsed.value);
+            }
+            break;
+          }
+          default:
+            writeErr = `Unsupported field "${field}" on expressions config.`;
+        }
+      });
+      if (writeErr)
+        return { ok: false, error: writeErr };
+      const activePersona = await deps.resolveActivePersona(userId);
+      deps.pushMacroValues(store, activePersona?.id ?? pid, activeChatId);
+      await deps.pushSnapshotToUser(userId, {
+        explicitChatId: activeChatId,
+        notice: "LumiAgent updated persona expression configuration."
+      });
+      return { ok: true };
+    }
+    if (itemId.startsWith("sprite::")) {
+      const rest = itemId.slice("sprite::".length);
+      const sep = rest.indexOf("::");
+      if (sep === -1)
+        return { ok: false, error: `Invalid expression sprite ID "${itemId}".` };
+      const pid = rest.slice(0, sep);
+      const eid = rest.slice(sep + 2);
+      let writeErr = null;
+      const { store } = await deps.storeManager.mutate(userId, (s) => {
+        const data = s.personas[pid];
+        const expr = data?.expressions.find((e) => e.id === eid);
+        if (!data || !expr) {
+          writeErr = `Expression sprite "${itemId}" not found.`;
+          return;
+        }
+        switch (field) {
+          case "label": {
+            if (typeof value !== "string") {
+              writeErr = "Expression label must be a string.";
+              return;
+            }
+            const normalized = normalizeExpressionLabel(value);
+            if (!normalized) {
+              writeErr = "Expression label cannot be empty.";
+              return;
+            }
+            const prevLabel = expr.label;
+            expr.label = normalized;
+            if (data.expressionConfig.fallbackLabel === prevLabel) {
+              data.expressionConfig.fallbackLabel = normalized;
+            }
+            for (const cs of Object.values(s.chats)) {
+              if (cs.activeExpressionByPersona[pid] === prevLabel) {
+                cs.activeExpressionByPersona[pid] = normalized;
+              }
+              if (cs.queuedNextExpressionByPersona[pid] === prevLabel) {
+                cs.queuedNextExpressionByPersona[pid] = normalized;
+              }
+            }
+            break;
+          }
+          case "isFallback": {
+            const parsed = coerceBoolean(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            if (parsed.value) {
+              data.expressionConfig.fallbackLabel = expr.label;
+            } else if (data.expressionConfig.fallbackLabel === expr.label) {
+              data.expressionConfig.fallbackLabel = null;
+            }
+            break;
+          }
+          case "isActiveInCurrentChat": {
+            if (!activeChatId) {
+              writeErr = "No active chat available for setting active expression.";
+              return;
+            }
+            const parsed = coerceBoolean(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            const cs = getOrCreateChatState(s, activeChatId);
+            if (parsed.value) {
+              cs.activeExpressionByPersona[pid] = expr.label;
+            } else if (cs.activeExpressionByPersona[pid] === expr.label) {
+              delete cs.activeExpressionByPersona[pid];
+            }
+            break;
+          }
+          default:
+            writeErr = `Unsupported field "${field}" on expression sprite.`;
+        }
+      });
+      if (writeErr)
+        return { ok: false, error: writeErr };
+      const activePersona = await deps.resolveActivePersona(userId);
+      deps.pushMacroValues(store, activePersona?.id ?? pid, activeChatId);
+      await deps.pushSnapshotToUser(userId, {
+        explicitChatId: activeChatId,
+        notice: "LumiAgent updated persona expression sprite."
+      });
+      return { ok: true };
+    }
+    return { ok: false, error: `Invalid expression item ID "${itemId}".` };
+  }
+  if (surfaceId === "persona_studio.gallery") {
+    const activeChatId = await deps.resolveActiveChatId(userId);
+    if (itemId.startsWith("item::")) {
+      const rest = itemId.slice("item::".length);
+      const sep = rest.indexOf("::");
+      if (sep === -1)
+        return { ok: false, error: `Invalid gallery item ID "${itemId}".` };
+      const pid = rest.slice(0, sep);
+      const gid = rest.slice(sep + 2);
+      let writeErr = null;
+      await deps.storeManager.mutate(userId, (s) => {
+        const data = s.personas[pid];
+        const item = data?.gallery.find((g) => g.id === gid);
+        if (!data || !item) {
+          writeErr = `Gallery item "${itemId}" not found.`;
+          return;
+        }
+        switch (field) {
+          case "title": {
+            if (typeof value !== "string" || !value.trim()) {
+              writeErr = "Gallery title must be a non-empty string.";
+              return;
+            }
+            item.title = value.trim();
+            break;
+          }
+          case "caption": {
+            if (typeof value !== "string") {
+              writeErr = "Gallery caption must be a string.";
+              return;
+            }
+            item.caption = value;
+            break;
+          }
+          case "tags": {
+            const parsed = coerceStringArray(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            item.tags = parsed.value;
+            break;
+          }
+          case "favorite": {
+            const parsed = coerceBoolean(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            item.favorite = parsed.value;
+            break;
+          }
+          case "promoteToAltAvatar": {
+            const parsed = coerceBoolean(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            if (parsed.value) {
+              const existing = data.altAvatars.find((a) => a.imageId === item.imageId);
+              if (!existing) {
+                data.altAvatars.push({
+                  id: `alt_${crypto.randomUUID().slice(0, 10)}`,
+                  imageId: item.imageId,
+                  label: item.title || "Alt Look",
+                  createdAt: Date.now()
+                });
+              }
+            } else {
+              data.altAvatars = data.altAvatars.filter((a) => a.imageId !== item.imageId);
+            }
+            break;
+          }
+          default:
+            writeErr = `Unsupported field "${field}" on gallery item.`;
+        }
+      });
+      if (writeErr)
+        return { ok: false, error: writeErr };
+      await deps.pushSnapshotToUser(userId, { notice: "LumiAgent updated persona gallery item." });
+      return { ok: true };
+    }
+    if (itemId.startsWith("avatar::")) {
+      const rest = itemId.slice("avatar::".length);
+      const sep = rest.indexOf("::");
+      if (sep === -1)
+        return { ok: false, error: `Invalid avatar item ID "${itemId}".` };
+      const pid = rest.slice(0, sep);
+      const aid = rest.slice(sep + 2);
+      let writeErr = null;
+      const { store } = await deps.storeManager.mutate(userId, (s) => {
+        const data = s.personas[pid];
+        const avatar = data?.altAvatars.find((a) => a.id === aid);
+        if (!data || !avatar) {
+          writeErr = `Alternate avatar "${itemId}" not found.`;
+          return;
+        }
+        switch (field) {
+          case "label": {
+            if (typeof value !== "string" || !value.trim()) {
+              writeErr = "Avatar label must be a non-empty string.";
+              return;
+            }
+            avatar.label = value.trim();
+            break;
+          }
+          case "isActiveForChat": {
+            if (!activeChatId) {
+              writeErr = "No active chat available for switching alternate avatar.";
+              return;
+            }
+            const parsed = coerceBoolean(value);
+            if (!parsed.ok) {
+              writeErr = parsed.error;
+              return;
+            }
+            const cs = getOrCreateChatState(s, activeChatId);
+            if (parsed.value) {
+              cs.activeAltAvatarByPersona[pid] = avatar.id;
+            } else if (cs.activeAltAvatarByPersona[pid] === avatar.id) {
+              delete cs.activeAltAvatarByPersona[pid];
+            }
+            break;
+          }
+          default:
+            writeErr = `Unsupported field "${field}" on alternate avatar.`;
+        }
+      });
+      if (writeErr)
+        return { ok: false, error: writeErr };
+      const activePersona = await deps.resolveActivePersona(userId);
+      deps.pushMacroValues(store, activePersona?.id ?? pid, activeChatId);
+      await deps.pushSnapshotToUser(userId, {
+        explicitChatId: activeChatId,
+        notice: "LumiAgent updated persona alternate avatar."
+      });
+      return { ok: true };
+    }
+    return { ok: false, error: `Invalid gallery item ID "${itemId}".` };
+  }
+  return { ok: false, error: `Unsupported surface "${surfaceId}".` };
+}
+function flattenForGrep(obj, prefix, out) {
+  if (obj === null || obj === undefined)
+    return;
+  if (typeof obj === "string") {
+    out.push({ fieldPath: prefix, text: obj });
+    return;
+  }
+  if (typeof obj === "number" || typeof obj === "boolean") {
+    out.push({ fieldPath: prefix, text: String(obj) });
+    return;
+  }
+  if (Array.isArray(obj)) {
+    for (let i = 0;i < obj.length; i++) {
+      flattenForGrep(obj[i], `${prefix}[${i}]`, out);
+    }
+    return;
+  }
+  if (typeof obj === "object") {
+    for (const [k, v] of Object.entries(obj)) {
+      const next = prefix ? `${prefix}.${k}` : k;
+      flattenForGrep(v, next, out);
+    }
+  }
+}
+async function handleGrepItems(spindle2, deps, userId, surfaceId, pattern, options) {
+  let re;
+  try {
+    re = new RegExp(pattern, options.ignoreCase ? "i" : "");
+  } catch (err) {
+    throw new Error(`Invalid grep regex pattern: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const head = Math.min(Math.max(1, Math.trunc(Number(options.head) || 50)), 200);
+  const listed = await handleListItems(spindle2, deps, userId, surfaceId);
+  const hits = [];
+  let truncated = false;
+  const fp = options.fieldPrefix?.trim() ?? "";
+  for (const li of listed.items) {
+    let full;
+    try {
+      full = await readFullItem(spindle2, deps, userId, surfaceId, li.id);
+    } catch {
+      continue;
+    }
+    const flat = [];
+    flattenForGrep(full.item, "", flat);
+    for (const entry of flat) {
+      if (fp && entry.fieldPath !== fp && !entry.fieldPath.startsWith(`${fp}.`) && !entry.fieldPath.startsWith(`${fp}[`)) {
+        continue;
+      }
+      const lines = entry.text.split(/\r?\n/);
+      for (let i = 0;i < lines.length; i++) {
+        const lineText = lines[i];
+        const m = re.exec(lineText);
+        if (!m)
+          continue;
+        if (hits.length >= head) {
+          truncated = true;
+          return { hits, truncated };
+        }
+        hits.push({
+          itemId: li.id,
+          itemLabel: li.label,
+          fieldPath: entry.fieldPath,
+          line: i + 1,
+          match: m[0],
+          preview: lineText.slice(0, 200)
+        });
+      }
+    }
+  }
+  return { hits, truncated };
+}
+var registeredPolicyKey = null;
+function syncLumiAgentPhonelineRegistration(spindle2, deps) {
+  const hasChars = spindle2.permissions.has("characters");
+  if (!hasChars) {
+    if (registeredPolicyKey !== null) {
+      try {
+        spindle2.rpcPool.unregister(PHONELINE_ENDPOINT);
+      } catch {}
+      registeredPolicyKey = null;
+    }
+    return false;
+  }
+  const requiredPerms = [
+    "characters",
+    ...OPTIONAL_PHONELINE_PERMISSIONS.filter((p) => spindle2.permissions.has(p))
+  ];
+  const nextPolicyKey = requiredPerms.join(",");
+  if (registeredPolicyKey !== nextPolicyKey) {
+    const version = spindle2.manifest.version || "1.2.0";
+    spindle2.rpcPool.handle(PHONELINE_ENDPOINT, async (ctx) => {
+      if (ctx.requesterExtensionId !== "lumiagent") {
+        throw new Error(`Unauthorized Phone Line caller: ${ctx.requesterExtensionId}`);
+      }
+      if (!spindle2.permissions.has("characters")) {
+        throw new Error('Permission "characters" is required for Persona Studio Phone Line.');
+      }
+      const rawReq = await spindle2.rpcPool.read(`${ctx.requesterExtensionId}.phoneline_request`);
+      if (!rawReq || typeof rawReq !== "object" || typeof rawReq.op !== "string") {
+        throw new Error("Invalid Phone Line request envelope.");
+      }
+      switch (rawReq.op) {
+        case "describe":
+          return buildManifest(version);
+        case "system_prompt": {
+          const uid = typeof rawReq.userId === "string" ? rawReq.userId.trim() : "";
+          if (!uid)
+            return { text: null };
+          const store = await deps.storeManager.read(uid);
+          const { orderedPersonaIds, labelFor } = await loadPersonaCatalog(spindle2, uid, store);
+          const active = await deps.resolveActivePersona(uid);
+          const activeChat = await deps.resolveActiveChatId(uid);
+          const personaHint = active ? `${labelFor(active.id)} (${active.id})` : orderedPersonaIds.length > 0 ? `${labelFor(orderedPersonaIds[0])} (${orderedPersonaIds[0]})` : "none";
+          return {
+            text: [
+              `Persona Studio is connected via Phone Line (${orderedPersonaIds.length} persona(s), active persona: ${personaHint}, active chat: ${activeChat ?? "none"}).`,
+              "Use list_external / read_external / edit_external / update_external on persona_studio.styles, persona_studio.regexes, persona_studio.addon_folders, persona_studio.expressions, persona_studio.gallery, and persona_studio.docs.",
+              "Do not write Persona Studio state under character.extensions; read persona_studio.docs first for exact item IDs and field schemas."
+            ].join(" ")
+          };
+        }
+        case "check_read": {
+          const uid = typeof rawReq.userId === "string" ? rawReq.userId.trim() : "";
+          if (!uid)
+            return { ok: false, message: "Missing userId in Phone Line check_read." };
+          const extPath = String(rawReq.extPath ?? "").trim();
+          const parsed = parseExtPath(extPath);
+          if (parsed.hasSlash && parsed.surfaceId && !KNOWN_SURFACE_IDS.has(parsed.surfaceId)) {
+            return { ok: false, message: `Unknown Persona Studio surface "${parsed.surfaceId}".` };
+          }
+          return { ok: true };
+        }
+        case "check_write": {
+          const uid = typeof rawReq.userId === "string" ? rawReq.userId.trim() : "";
+          if (!uid)
+            return { ok: false, message: "Missing userId in Phone Line check_write." };
+          const extPath = String(rawReq.extPath ?? "").trim();
+          const parsed = parseExtPath(extPath);
+          if (!parsed.hasSlash && (extPath === "persona_studio" || extPath.startsWith("persona_studio.") || extPath.startsWith("character.extensions.persona_studio")) && !KNOWN_SURFACE_IDS.has(extPath)) {
+            return {
+              ok: false,
+              message: "Persona Studio stores data in per-persona userStorage, not under character.extensions. Use list_external, read_external, edit_external, or update_external on persona_studio.* surfaces instead."
+            };
+          }
+          if (!parsed.surfaceId) {
+            return {
+              ok: false,
+              message: "Persona Studio stores data in per-persona userStorage, not under character.extensions. Use list_external, read_external, edit_external, or update_external on persona_studio.* surfaces instead."
+            };
+          }
+          if (!KNOWN_SURFACE_IDS.has(parsed.surfaceId)) {
+            return { ok: false, message: `Unknown Persona Studio surface "${parsed.surfaceId}".` };
+          }
+          if (parsed.surfaceId === "persona_studio.docs") {
+            return { ok: false, message: "Surface persona_studio.docs is read-only." };
+          }
+          if (parsed.surfaceId === "persona_studio.regexes" && parsed.itemId && (parsed.itemId.startsWith("lumiverse:") || parsed.itemId.startsWith("native:"))) {
+            return {
+              ok: false,
+              message: "Native non-Persona-Studio regex scripts cannot be modified via Persona Studio."
+            };
+          }
+          if (parsed.field && READ_ONLY_FIELDS_BY_SURFACE[parsed.surfaceId]?.has(parsed.field)) {
+            return {
+              ok: false,
+              message: `Field "${parsed.field}" on ${parsed.surfaceId} is read-only.`
+            };
+          }
+          return { ok: true };
+        }
+        case "list_items": {
+          const uid = typeof rawReq.userId === "string" ? rawReq.userId.trim() : "";
+          if (!uid)
+            throw new Error("Missing userId in Phone Line list_items request.");
+          return await handleListItems(spindle2, deps, uid, String(rawReq.surfaceId ?? ""));
+        }
+        case "read_item": {
+          const uid = typeof rawReq.userId === "string" ? rawReq.userId.trim() : "";
+          if (!uid)
+            throw new Error("Missing userId in Phone Line read_item request.");
+          return await handleReadItem(spindle2, deps, uid, String(rawReq.surfaceId ?? ""), String(rawReq.itemId ?? ""), rawReq.field);
+        }
+        case "write_field": {
+          const uid = typeof rawReq.userId === "string" ? rawReq.userId.trim() : "";
+          if (!uid)
+            return { ok: false, error: "Missing userId." };
+          return await handleWriteField(spindle2, deps, uid, String(rawReq.surfaceId ?? ""), String(rawReq.itemId ?? ""), String(rawReq.field ?? ""), rawReq.value);
+        }
+        case "grep_items": {
+          const uid = typeof rawReq.userId === "string" ? rawReq.userId.trim() : "";
+          if (!uid)
+            throw new Error("Missing userId in Phone Line grep_items request.");
+          return await handleGrepItems(spindle2, deps, uid, String(rawReq.surfaceId ?? ""), String(rawReq.pattern ?? ""), {
+            ignoreCase: rawReq.ignoreCase,
+            fieldPrefix: rawReq.fieldPrefix,
+            head: rawReq.head
+          });
+        }
+        default:
+          throw new Error(`Unsupported Phone Line op: ${String(rawReq.op)}`);
+      }
+    }, { requires: requiredPerms });
+    registeredPolicyKey = nextPolicyKey;
+    spindle2.rpcPool.read(LUMIAGENT_PROBE_ENDPOINT).catch(() => {});
+  }
+  return true;
+}
+
 // src/backend.ts
 var storeManager = new PerUserStoreManager(spindle);
 var lastSyncedCountByUser = new Map;
@@ -964,6 +2936,99 @@ async function pushSnapshotToUser(userId, opts) {
   }, opts?.frontendSessionId);
   return snapshot;
 }
+async function autoGroupBucketAddons(userId, bucketId) {
+  if (!spindle.permissions.has("personas")) {
+    throw new Error('Grant the "personas" permission to auto-group add-ons.');
+  }
+  const FOLDER_PALETTE = [
+    "#8b7cf8",
+    "#ec6fa6",
+    "#4ecdc4",
+    "#f59e0b",
+    "#60a5fa",
+    "#a78bfa",
+    "#34d399",
+    "#f97316"
+  ];
+  const extractPrefix = (label) => {
+    const trimmed = label.trim();
+    const bracketMatch = trimmed.match(/^\[([^\]]{1,28})\]\s*\S/);
+    if (bracketMatch)
+      return bracketMatch[1].trim();
+    const colonMatch = trimmed.match(/^([^:/|\-]{1,28}?)\s*(?::|\/|\|)\s+\S/);
+    if (colonMatch)
+      return colonMatch[1].trim();
+    return null;
+  };
+  const itemsToGroup = [];
+  if (bucketId === GLOBAL_ADDONS_BUCKET_ID) {
+    const gRes = await spindle.global_addons.list({ limit: 200, userId });
+    for (const g of gRes.data) {
+      itemsToGroup.push({ kind: "global", id: g.id, label: g.label || "" });
+    }
+  } else {
+    const persona = await spindle.personas.get(bucketId, userId);
+    if (!persona)
+      throw new Error("Persona not found.");
+    for (const a of extractLocalAddons(persona)) {
+      itemsToGroup.push({ kind: "local", id: a.id, label: a.label });
+    }
+    const gRes = await spindle.global_addons.list({ limit: 200, userId });
+    const gMap = new Map(gRes.data.map((g) => [g.id, g.label]));
+    for (const att of extractAttachedGlobalAddons(persona)) {
+      const lbl = gMap.get(att.id);
+      if (lbl)
+        itemsToGroup.push({ kind: "global", id: att.id, label: lbl });
+    }
+  }
+  let createdFolders = 0;
+  let assignedCount = 0;
+  const { store } = await storeManager.mutate(userId, (s) => {
+    const data = getOrCreatePersonaData(s, bucketId);
+    const byLowerName = new Map(data.addonFolders.map((f) => [f.name.trim().toLowerCase(), f]));
+    for (const item of itemsToGroup) {
+      const prefix = extractPrefix(item.label);
+      if (!prefix)
+        continue;
+      const key = prefix.toLowerCase();
+      let folder = byLowerName.get(key);
+      if (!folder) {
+        folder = {
+          id: `fld_${crypto.randomUUID().slice(0, 10)}`,
+          name: prefix,
+          color: FOLDER_PALETTE[data.addonFolders.length % FOLDER_PALETTE.length],
+          collapsed: false,
+          sortOrder: data.addonFolders.length
+        };
+        data.addonFolders.push(folder);
+        byLowerName.set(key, folder);
+        createdFolders += 1;
+      }
+      const assignKey = makeAddonAssignmentKey(item.kind, item.id);
+      if (data.addonFolderAssignments[assignKey] !== folder.id) {
+        data.addonFolderAssignments[assignKey] = folder.id;
+        assignedCount += 1;
+      }
+    }
+  });
+  const chatId = await resolveActiveChatId(userId);
+  const activePersona = await resolveActivePersona(userId);
+  pushMacroValues(store, activePersona?.id ?? null, chatId);
+  await pushSnapshotToUser(userId, {
+    notice: assignedCount > 0 ? `Auto-grouped ${assignedCount} add-on${assignedCount === 1 ? "" : "s"} into ${createdFolders > 0 ? `${createdFolders} new ` : ""}folder(s).` : 'No "Prefix : Name" patterns found to auto-group.'
+  });
+  return { createdFolders, assignedCount };
+}
+var phonelineDeps = {
+  storeManager,
+  resolveActivePersona,
+  resolveActiveChatId,
+  extractLocalAddons,
+  extractAttachedGlobalAddons,
+  pushMacroValues,
+  pushSnapshotToUser,
+  autoGroupBucketAddons
+};
 function syncPermissionGatedRegistrations() {
   const hasTools = spindle.permissions.has("tools");
   if (hasTools && !councilToolRegistered) {
@@ -977,6 +3042,7 @@ function syncPermissionGatedRegistrations() {
     spindle.registerMessageContentProcessor(handleMessageContentProcess, 50);
     messageProcessorRegistered = true;
   }
+  syncLumiAgentPhonelineRegistration(spindle, phonelineDeps);
 }
 async function handleMessageContentProcess(ctx) {
   if (!spindle.permissions.has("chat_mutation"))
@@ -1733,83 +3799,7 @@ async function handleFrontendMessage(msg, userId, frontendSessionId) {
         return;
       }
       case "ps:folders:auto_group": {
-        if (!spindle.permissions.has("personas")) {
-          throw new Error('Grant the "personas" permission to auto-group add-ons.');
-        }
-        const FOLDER_PALETTE = [
-          "#8b7cf8",
-          "#ec6fa6",
-          "#4ecdc4",
-          "#f59e0b",
-          "#60a5fa",
-          "#a78bfa",
-          "#34d399",
-          "#f97316"
-        ];
-        const extractPrefix = (label) => {
-          const trimmed = label.trim();
-          const bracketMatch = trimmed.match(/^\[([^\]]{1,28})\]\s*\S/);
-          if (bracketMatch)
-            return bracketMatch[1].trim();
-          const colonMatch = trimmed.match(/^([^:/|\-]{1,28}?)\s*(?::|\/|\|)\s+\S/);
-          if (colonMatch)
-            return colonMatch[1].trim();
-          return null;
-        };
-        const itemsToGroup = [];
-        if (msg.personaId === GLOBAL_ADDONS_BUCKET_ID) {
-          const gRes = await spindle.global_addons.list({ limit: 200, userId });
-          for (const g of gRes.data) {
-            itemsToGroup.push({ kind: "global", id: g.id, label: g.label || "" });
-          }
-        } else {
-          const persona = await spindle.personas.get(msg.personaId, userId);
-          if (!persona)
-            throw new Error("Persona not found.");
-          for (const a of extractLocalAddons(persona)) {
-            itemsToGroup.push({ kind: "local", id: a.id, label: a.label });
-          }
-          const gRes = await spindle.global_addons.list({ limit: 200, userId });
-          const gMap = new Map(gRes.data.map((g) => [g.id, g.label]));
-          for (const att of extractAttachedGlobalAddons(persona)) {
-            const lbl = gMap.get(att.id);
-            if (lbl)
-              itemsToGroup.push({ kind: "global", id: att.id, label: lbl });
-          }
-        }
-        let createdFolders = 0;
-        let assignedCount = 0;
-        await storeManager.mutate(userId, (s) => {
-          const data = getOrCreatePersonaData(s, msg.personaId);
-          const byLowerName = new Map(data.addonFolders.map((f) => [f.name.trim().toLowerCase(), f]));
-          for (const item of itemsToGroup) {
-            const prefix = extractPrefix(item.label);
-            if (!prefix)
-              continue;
-            const key = prefix.toLowerCase();
-            let folder = byLowerName.get(key);
-            if (!folder) {
-              folder = {
-                id: `fld_${crypto.randomUUID().slice(0, 10)}`,
-                name: prefix,
-                color: FOLDER_PALETTE[data.addonFolders.length % FOLDER_PALETTE.length],
-                collapsed: false,
-                sortOrder: data.addonFolders.length
-              };
-              data.addonFolders.push(folder);
-              byLowerName.set(key, folder);
-              createdFolders += 1;
-            }
-            const assignKey = makeAddonAssignmentKey(item.kind, item.id);
-            if (data.addonFolderAssignments[assignKey] !== folder.id) {
-              data.addonFolderAssignments[assignKey] = folder.id;
-              assignedCount += 1;
-            }
-          }
-        });
-        await pushSnapshotToUser(userId, {
-          notice: assignedCount > 0 ? `Auto-grouped ${assignedCount} add-on${assignedCount === 1 ? "" : "s"} into ${createdFolders > 0 ? `${createdFolders} new ` : ""}folder(s).` : 'No "Prefix : Name" patterns found to auto-group.'
-        });
+        await autoGroupBucketAddons(userId, msg.personaId);
         return;
       }
       case "ps:regex:upsert": {

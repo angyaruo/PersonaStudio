@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import {
@@ -34,6 +35,7 @@ import {
   type RegexScriptDTO,
   type RegexScriptListOptionsDTO,
   type RegexScriptUpdateDTO,
+  type SharedRpcEndpointPolicyDTO,
   type SharedRpcRequestContextDTO,
   type SpindleAPI,
   type SpindleHostDescriptorV1,
@@ -222,6 +224,30 @@ export interface SpindleBackendBench {
     ctx: MessageContentProcessorCtxDTO,
   ): Promise<{ content: string; extra?: Record<string, unknown> }>;
 
+  registerPeerRpcEndpoint(
+    endpoint: string,
+    handlerOrValue: ((ctx: SharedRpcRequestContextDTO) => unknown | Promise<unknown>) | unknown,
+    options?: {
+      ownerExtensionId?: string;
+      ownerPermissions?: string[];
+      policy?: SharedRpcEndpointPolicyDTO;
+    },
+  ): void;
+  unregisterPeerRpcEndpoint(endpoint: string): void;
+  dialRpcAsExtension<T = unknown>(
+    endpoint: string,
+    options?: {
+      requesterExtensionId?: string;
+      grantedPermissions?: string[];
+    },
+  ): Promise<T>;
+  listRegisteredRpcEndpoints(): Array<{
+    endpoint: string;
+    kind: "state" | "handler";
+    ownerExtensionId: string;
+    policy?: SharedRpcEndpointPolicyDTO;
+  }>;
+
   // Direct data seeders & inspectors for tests
   seedConnection(profile: ConnectionProfileDTO): void;
   seedCharacter(character: CharacterDTO): void;
@@ -294,8 +320,103 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
   const localVars = new Map<string, Map<string, unknown>>();
   const globalVars = new Map<string, unknown>();
 
-  const rpcStates = new Map<string, unknown>();
-  const rpcHandlers = new Map<string, (ctx: SharedRpcRequestContextDTO) => unknown | Promise<unknown>>();
+  interface RegisteredRpcStateEntry {
+    ownerExtensionId: string;
+    ownerPermissions: string[];
+    policy?: SharedRpcEndpointPolicyDTO;
+    value: unknown;
+  }
+  interface RegisteredRpcHandlerEntry {
+    ownerExtensionId: string;
+    ownerPermissions: string[];
+    policy?: SharedRpcEndpointPolicyDTO;
+    handler: (ctx: SharedRpcRequestContextDTO) => unknown | Promise<unknown>;
+  }
+  const delegatedRpcPermissions = new AsyncLocalStorage<ReadonlySet<string>>();
+  const rpcStates = new Map<string, RegisteredRpcStateEntry>();
+  const rpcHandlers = new Map<string, RegisteredRpcHandlerEntry>();
+
+  function normalizeOwnedRpcEndpoint(endpoint: string): string {
+    const trimmed = endpoint.trim();
+    if (!trimmed.includes(".")) return `${manifest.identifier}.${trimmed}`;
+    if (!trimmed.startsWith(`${manifest.identifier}.`)) {
+      throw new Error(`RPC endpoint "${trimmed}" must belong to extension "${manifest.identifier}"`);
+    }
+    return trimmed;
+  }
+
+  async function readRpcEndpoint(
+    endpoint: string,
+    requesterExtensionId: string,
+    requesterPermissions: readonly string[],
+  ): Promise<unknown> {
+    const fq = endpoint.trim();
+    const requesterSet = new Set(requesterPermissions);
+    const handlerEntry = rpcHandlers.get(fq);
+    if (handlerEntry) {
+      const ownerEffective =
+        handlerEntry.ownerExtensionId === manifest.identifier
+          ? [...grantedPermissions]
+          : handlerEntry.ownerPermissions.length > 0
+            ? handlerEntry.ownerPermissions
+            : [...(handlerEntry.policy?.requires ?? [])];
+      const ownerSet = new Set(ownerEffective);
+      if (handlerEntry.policy?.requires) {
+        const missingOwner = handlerEntry.policy.requires.filter((p) => !ownerSet.has(p));
+        if (missingOwner.length > 0) {
+          throw new Error(
+            `Shared RPC endpoint "${fq}" requires owner "${handlerEntry.ownerExtensionId}" permissions: ${missingOwner.join(", ")}`,
+          );
+        }
+      }
+      const required = handlerEntry.policy?.requires ?? ownerEffective;
+      const missing = required.filter((p) => !requesterSet.has(p));
+      if (missing.length > 0) {
+        throw new Error(
+          `Shared RPC endpoint "${fq}" requires requester "${requesterExtensionId}" permissions: ${missing.join(", ")}`,
+        );
+      }
+      const effectivePermissions = handlerEntry.policy?.requires
+        ? handlerEntry.policy.requires.filter((p) => ownerSet.has(p) && requesterSet.has(p))
+        : ownerEffective.filter((p) => requesterSet.has(p));
+      const invoke = () =>
+        handlerEntry.handler({
+          endpoint: fq,
+          requesterExtensionId,
+          effectivePermissions,
+        });
+      const res =
+        handlerEntry.ownerExtensionId === manifest.identifier
+          ? await delegatedRpcPermissions.run(new Set(effectivePermissions), invoke)
+          : await invoke();
+      return res === undefined ? undefined : cloneIpcPayload(res, `rpcPool.read("${fq}")`);
+    }
+    const stateEntry = rpcStates.get(fq);
+    if (!stateEntry) return undefined;
+    const ownerEffective =
+      stateEntry.ownerExtensionId === manifest.identifier
+        ? [...grantedPermissions]
+        : stateEntry.ownerPermissions.length > 0
+          ? stateEntry.ownerPermissions
+          : [...(stateEntry.policy?.requires ?? [])];
+    const ownerSet = new Set(ownerEffective);
+    if (stateEntry.policy?.requires) {
+      const missingOwner = stateEntry.policy.requires.filter((p) => !ownerSet.has(p));
+      if (missingOwner.length > 0) {
+        throw new Error(
+          `Shared RPC endpoint "${fq}" requires owner "${stateEntry.ownerExtensionId}" permissions: ${missingOwner.join(", ")}`,
+        );
+      }
+    }
+    const required = stateEntry.policy?.requires ?? ownerEffective;
+    const missing = required.filter((p) => !requesterSet.has(p));
+    if (missing.length > 0) {
+      throw new Error(
+        `Shared RPC endpoint "${fq}" requires requester "${requesterExtensionId}" permissions: ${missing.join(", ")}`,
+      );
+    }
+    return stateEntry.value === undefined ? undefined : cloneIpcPayload(stateEntry.value, `rpcPool.read("${fq}")`);
+  }
 
   const registeredMacros = new Map<string, RegisteredMacro>();
   const registeredTools = new Map<string, ToolRegistrationDTO>();
@@ -348,6 +469,10 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
     return m;
   }
 
+  function activePermissionSet(): ReadonlySet<string> {
+    return delegatedRpcPermissions.getStore() ?? grantedPermissions;
+  }
+
   function assertDeclaredPermission(perm: string, operation: string): void {
     if (strictManifestPermissions && !declaredPermissions.has(perm)) {
       throw new UndeclaredPermissionError(perm, operation);
@@ -356,14 +481,14 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
 
   function requirePermission(perm: string, operation: string): void {
     assertDeclaredPermission(perm, operation);
-    if (!grantedPermissions.has(perm)) {
+    if (!activePermissionSet().has(perm)) {
       throw new Error(`${PERMISSION_DENIED_PREFIX} ${perm} (${operation})`);
     }
   }
 
   function checkFireAndForgetPermission(perm: string, operation: string): boolean {
     assertDeclaredPermission(perm, operation);
-    if (grantedPermissions.has(perm)) return true;
+    if (activePermissionSet().has(perm)) return true;
     const detail: PermissionDeniedDetail = {
       permission: perm,
       operation,
@@ -405,6 +530,7 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
       "chat-metadata-patch-v1": 1,
       "chat-lean-messages-v1": 1,
       "chat-swipe-reasoning-v1": 1,
+      "account-scoped-rpc-pool-v1": 1,
     }),
     extensionInstallationId: `bench_${manifest.identifier}`,
   });
@@ -562,11 +688,11 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
     },
     permissions: {
       async getGranted(): Promise<string[]> {
-        return [...grantedPermissions];
+        return [...activePermissionSet()];
       },
       has(permission: string): boolean {
         assertDeclaredPermission(permission, `spindle.permissions.has("${permission}")`);
-        return grantedPermissions.has(permission);
+        return activePermissionSet().has(permission);
       },
       onDenied(handler: (detail: PermissionDeniedDetail) => void): () => void {
         permDeniedListeners.add(handler);
@@ -829,31 +955,37 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
       },
     },
     rpcPool: {
-      sync(endpoint: string, value: unknown) {
-        const fq = endpoint.includes(".") ? endpoint : `${manifest.identifier}.${endpoint}`;
+      sync(endpoint: string, value: unknown, policy?: SharedRpcEndpointPolicyDTO) {
+        const fq = normalizeOwnedRpcEndpoint(endpoint);
         rpcHandlers.delete(fq);
-        rpcStates.set(fq, cloneIpcPayload(value, `rpcPool.sync("${fq}")`));
+        rpcStates.set(fq, {
+          ownerExtensionId: manifest.identifier,
+          ownerPermissions: [...grantedPermissions],
+          policy: policy ? { requires: policy.requires ? [...policy.requires] : undefined } : undefined,
+          value: value === undefined ? undefined : cloneIpcPayload(value, `rpcPool.sync("${fq}")`),
+        });
         return fq;
       },
-      handle(endpoint: string, handler: (ctx: SharedRpcRequestContextDTO) => unknown | Promise<unknown>) {
-        const fq = endpoint.includes(".") ? endpoint : `${manifest.identifier}.${endpoint}`;
+      handle(
+        endpoint: string,
+        handler: (ctx: SharedRpcRequestContextDTO) => unknown | Promise<unknown>,
+        policy?: SharedRpcEndpointPolicyDTO,
+      ) {
+        const fq = normalizeOwnedRpcEndpoint(endpoint);
         rpcStates.delete(fq);
-        rpcHandlers.set(fq, handler);
+        rpcHandlers.set(fq, {
+          ownerExtensionId: manifest.identifier,
+          ownerPermissions: [...grantedPermissions],
+          policy: policy ? { requires: policy.requires ? [...policy.requires] : undefined } : undefined,
+          handler,
+        });
         return fq;
       },
       async read<T = unknown>(endpoint: string): Promise<T> {
-        if (rpcHandlers.has(endpoint)) {
-          const fn = rpcHandlers.get(endpoint)!;
-          return (await fn({
-            endpoint,
-            requesterExtensionId: manifest.identifier,
-            effectivePermissions: [...grantedPermissions],
-          })) as T;
-        }
-        return rpcStates.get(endpoint) as T;
+        return (await readRpcEndpoint(endpoint, manifest.identifier, [...activePermissionSet()])) as T;
       },
       unregister(endpoint: string) {
-        const fq = endpoint.includes(".") ? endpoint : `${manifest.identifier}.${endpoint}`;
+        const fq = normalizeOwnedRpcEndpoint(endpoint);
         rpcStates.delete(fq);
         rpcHandlers.delete(fq);
       },
@@ -1585,6 +1717,58 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
     permissionDenials,
     trackedEvents,
     registeredTools,
+    registerPeerRpcEndpoint(endpoint, handlerOrValue, opts) {
+      const fq = endpoint.trim();
+      const ownerExtensionId = opts?.ownerExtensionId ?? (fq.includes(".") ? fq.split(".")[0]! : "peer_extension");
+      const ownerPermissions = [...(opts?.ownerPermissions ?? opts?.policy?.requires ?? [])];
+      if (typeof handlerOrValue === "function") {
+        rpcStates.delete(fq);
+        rpcHandlers.set(fq, {
+          ownerExtensionId,
+          ownerPermissions,
+          policy: opts?.policy ? { requires: opts.policy.requires ? [...opts.policy.requires] : undefined } : undefined,
+          handler: handlerOrValue as (ctx: SharedRpcRequestContextDTO) => unknown | Promise<unknown>,
+        });
+      } else {
+        rpcHandlers.delete(fq);
+        rpcStates.set(fq, {
+          ownerExtensionId,
+          ownerPermissions,
+          policy: opts?.policy ? { requires: opts.policy.requires ? [...opts.policy.requires] : undefined } : undefined,
+          value: handlerOrValue === undefined ? undefined : cloneIpcPayload(handlerOrValue, `registerPeerRpcEndpoint("${fq}")`),
+        });
+      }
+    },
+    unregisterPeerRpcEndpoint(endpoint) {
+      const fq = endpoint.trim();
+      rpcStates.delete(fq);
+      rpcHandlers.delete(fq);
+    },
+    async dialRpcAsExtension<T = unknown>(
+      endpoint: string,
+      opts?: { requesterExtensionId?: string; grantedPermissions?: string[] },
+    ): Promise<T> {
+      return (await readRpcEndpoint(
+        endpoint,
+        opts?.requesterExtensionId ?? "lumiagent",
+        opts?.grantedPermissions ?? ["characters", "personas", "chats", "regex_scripts"],
+      )) as T;
+    },
+    listRegisteredRpcEndpoints() {
+      const out: Array<{
+        endpoint: string;
+        kind: "state" | "handler";
+        ownerExtensionId: string;
+        policy?: SharedRpcEndpointPolicyDTO;
+      }> = [];
+      for (const [endpoint, entry] of rpcHandlers) {
+        out.push({ endpoint, kind: "handler", ownerExtensionId: entry.ownerExtensionId, policy: entry.policy });
+      }
+      for (const [endpoint, entry] of rpcStates) {
+        out.push({ endpoint, kind: "state", ownerExtensionId: entry.ownerExtensionId, policy: entry.policy });
+      }
+      return out.sort((a, b) => a.endpoint.localeCompare(b.endpoint));
+    },
 
     async loadBackendModule(modulePath: string, opts?: { keepSandbox?: boolean }) {
       activeSandboxRestore?.();

@@ -46,8 +46,24 @@ Persona Studio uses least-privilege permissions with zero `requested_capabilitie
 | `generation` | Run optional Sidecar LLM expression classification & list connections/models |
 | `tools` | Register the optional Council-eligible `persona_studio_set_expression` tool |
 | `ui_panels` | Render the optional floating Persona Sprite Portrait panel |
+| `characters` | Handshake with LumiAgent (Mousey) Phone Line (`lumiagent.phoneline_request` / `lumiagent.phoneline_probe`) via Lumiverse Shared RPC Pool |
 
 All features degrade gracefully when permissions are revoked or not yet granted.
+
+## LumiAgent (Mousey) Integration (Phone Line)
+
+Persona Studio natively implements LumiAgent's Shared RPC Pool **Phone Line** protocol (`persona_studio.phoneline`), allowing Mousey to inspect, grep, and edit persona configurations with automatic frontend refresh and revert-safe validation:
+
+| Phone Line Surface | Capabilities |
+| --- | --- |
+| `persona_studio.styles` | Inspect/edit per-persona scoped user-message CSS (`enabled`, `forceImportant`, `css`, `signatureHtml`, `signaturePosition`) |
+| `persona_studio.regexes` | Create, update, toggle, grep, and delete persona-attached regex rules (native host scripts stay read-only/isolated) |
+| `persona_studio.addon_folders` | Create/delete folders, update `assignedAddonKeys` or bucket `assignments`, and trigger `auto_group` |
+| `persona_studio.expressions` | Tune `mode` (`manual`/`sidecar`/`council`), `displayMode`, `sidecarConnectionId`/`sidecarModel`, `fallbackLabel`, and sprite labels |
+| `persona_studio.gallery` | Update gallery titles, captions, tags, favorites, promote items to alternate avatars, and switch chat alt avatars |
+| `persona_studio.docs` | Read-only architecture and field schema docs |
+
+> **LumiAgent peer discovery note:** Alongside enabling Persona Studio with the `characters` permission granted, LumiAgent discovers Phone Line peers from its `KNOWN_PHONELINES` list (in `src/phoneline/registry.ts`). When you are ready for LumiAgent to dial Persona Studio automatically, add `{ identifier: "persona_studio", name: "Persona Studio" }` to `KNOWN_PHONELINES`.
 
 ## Local Development & Verification
 
@@ -60,7 +76,7 @@ bun run check
 1. `bun run typecheck` — Strict TypeScript check against `lumiverse-spindle-types@0.6.88`
 2. `bun run build` — Bundles `src/backend.ts` → `dist/backend.js` and `src/frontend.ts` → `dist/frontend.js`
 3. `bun run preflight` — Manifest validation, bundle freshness, Lumiverse backend security scanner, 0-perm cold-start + live grant/revoke smoke test, and frontend DOMPurify + double reload teardown leak audit
-4. `bun test` — Unit, backend feature, and fullstack end-to-end integration tests
+4. `bun test` — Unit, backend feature, LumiAgent Phone Line, and fullstack end-to-end integration tests
 
 ## Installing in Lumiverse
 
