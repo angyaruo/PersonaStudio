@@ -323,6 +323,8 @@ function sendToUser(
 async function pushSnapshotToUser(
   userId: string,
   opts?: {
+    styleSaveId?: string;
+    regexSavedFor?: string;
     frontendSessionId?: string;
     explicitChatId?: string | null;
     syncRegex?: boolean;
@@ -338,6 +340,8 @@ async function pushSnapshotToUser(
     {
       type: "ps:snapshot",
       snapshot,
+      ...(opts?.styleSaveId ? { styleSaveId: opts.styleSaveId } : {}),
+      ...(opts?.regexSavedFor ? { regexSavedFor: opts.regexSavedFor } : {}),
       ...(opts?.notice ? { notice: opts.notice } : {}),
     },
     opts?.frontendSessionId,
@@ -1338,7 +1342,7 @@ async function handleFrontendMessage(
         // Validate regex syntax cleanly before saving
         try {
           // eslint-disable-next-line no-new
-          new RegExp(findRegex, msg.rule.flags || "g");
+          new RegExp(findRegex, msg.rule.flags ?? "g");
         } catch (err) {
           throw new Error(
             `Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}`,
@@ -1351,8 +1355,10 @@ async function handleFrontendMessage(
           const existing = msg.rule.id
             ? data.regexRules.find((r) => r.id === msg.rule.id)
             : undefined;
+          if (msg.rule.id && !existing) throw new Error("This regex rule no longer exists.");
           if (existing) {
             existing.name = name;
+            existing.folder = msg.rule.folder?.trim() ?? existing.folder;
             existing.findRegex = findRegex;
             existing.replaceString = msg.rule.replaceString ?? existing.replaceString;
             existing.flags = msg.rule.flags ?? existing.flags;
@@ -1371,6 +1377,7 @@ async function handleFrontendMessage(
             const rule: PersonaRegexRule = {
               id: `prx_${crypto.randomUUID().slice(0, 10)}`,
               name,
+              folder: msg.rule.folder?.trim() ?? "",
               findRegex,
               replaceString: msg.rule.replaceString ?? "",
               flags: msg.rule.flags ?? "g",
@@ -1397,6 +1404,7 @@ async function handleFrontendMessage(
         await pushSnapshotToUser(userId, {
           explicitChatId: msg.activeChatId,
           syncRegex: true,
+          regexSavedFor: msg.personaId,
           notice: `Saved persona regex "${name}".`,
         });
         return;
@@ -1497,6 +1505,7 @@ async function handleFrontendMessage(
           };
         });
         await pushSnapshotToUser(userId, {
+          styleSaveId: msg.styleSaveId,
           notice:
             cssWarnings.length > 0
               ? `Saved custom style (${cssWarnings[0]})`
@@ -1521,7 +1530,10 @@ async function handleFrontendMessage(
     const message = err instanceof Error ? err.message : String(err);
     sendToUser(
       userId,
-      { type: "ps:error", action: msg.type, message },
+      {
+        type: "ps:error", action: msg.type, message,
+        ...(msg.type === "ps:style:update" && msg.styleSaveId ? { styleSaveId: msg.styleSaveId } : {}),
+      },
       frontendSessionId,
     );
   }

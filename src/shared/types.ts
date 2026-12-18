@@ -40,6 +40,8 @@ export type ExpressionDisplayMode = "both" | "avatar_only" | "portrait_only";
 export interface PersonaExpressionConfig {
   mode: ExpressionMode;
   displayMode: ExpressionDisplayMode;
+  /** Follow the current chat expression instead of using historical message stamps. */
+  useAsAvatar: boolean;
   sidecarConnectionId: string | null;
   sidecarModel: string | null;
   fallbackLabel: string | null;
@@ -55,14 +57,19 @@ export interface AddonFolder {
   sortOrder: number;
 }
 
+// The host supports Memory and multiple targets ahead of the pinned Spindle declarations.
+export type PersonaRegexPlacement = RegexPlacementDTO | "memory";
+export type PersonaRegexTarget = RegexTargetDTO | RegexTargetDTO[];
+
 export interface PersonaRegexRule {
   id: string;
   name: string;
+  folder?: string;
   findRegex: string;
   replaceString: string;
   flags: string;
-  placement: RegexPlacementDTO[];
-  target: RegexTargetDTO;
+  placement: PersonaRegexPlacement[];
+  target: PersonaRegexTarget;
   minDepth: number | null;
   maxDepth: number | null;
   trimStrings: string[];
@@ -259,8 +266,8 @@ export interface LibraryRegexSummary {
   replaceString: string;
   flags: string;
   scope: RegexScopeDTO;
-  target: RegexTargetDTO;
-  placement: RegexPlacementDTO[];
+  target: PersonaRegexTarget;
+  placement: PersonaRegexPlacement[];
   folder: string;
   description: string;
   canMutate: boolean;
@@ -286,11 +293,12 @@ export interface PersonaStudioSnapshot {
 export interface PersonaRegexRuleInput {
   id?: string;
   name: string;
+  folder?: string;
   findRegex: string;
   replaceString?: string;
   flags?: string;
-  placement?: RegexPlacementDTO[];
-  target?: RegexTargetDTO;
+  placement?: PersonaRegexPlacement[];
+  target?: PersonaRegexTarget;
   minDepth?: number | null;
   maxDepth?: number | null;
   trimStrings?: string[];
@@ -494,6 +502,7 @@ export type FrontendToBackendMessage =
   | {
       type: "ps:style:update";
       personaId: string;
+      styleSaveId?: string;
       patch: Partial<Omit<PersonaMessageStyleConfig, "boxBuilder">> & {
         boxBuilder?: Partial<BoxBuilderConfig>;
       };
@@ -507,6 +516,8 @@ export type BackendToFrontendMessage =
   | {
       type: "ps:snapshot";
       snapshot: PersonaStudioSnapshot;
+      regexSavedFor?: string;
+      styleSaveId?: string;
       notice?: string;
     }
   | {
@@ -522,6 +533,7 @@ export type BackendToFrontendMessage =
   | {
       type: "ps:error";
       action: string;
+      styleSaveId?: string;
       message: string;
     };
 
@@ -552,6 +564,7 @@ export function createDefaultExpressionConfig(): PersonaExpressionConfig {
   return {
     mode: "manual",
     displayMode: "both",
+    useAsAvatar: false,
     sidecarConnectionId: null,
     sidecarModel: null,
     fallbackLabel: null,

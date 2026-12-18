@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { PersonaDTO, SpindleManifest } from "lumiverse-spindle-types";
 import { createFullStackSpindleBench } from "../bench/fullstack/bridge-harness";
+import type { BackendToFrontendMessage } from "../src/shared/types";
 
 const REPO_DIR = resolve(import.meta.dir, "..");
 const BACKEND_BUNDLE = resolve(REPO_DIR, "dist/backend.js");
@@ -117,6 +118,28 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     expect(userAvatarImg.getAttribute("src")).toBe("/api/v1/personas/p-aria/avatar");
     expect(inlineImg.getAttribute("src")).toBe("https://example.com/inline-meme.png");
 
+    // The forced base stays pinned until the modal explicitly clears this chat's override.
+    const drawer = fe.drawerTabs.get("persona_studio")!.root;
+    const modal = [...fe.openModals.values()][0]!.root;
+    const click = async (root: HTMLElement, selector: string) => {
+      fe.withGlobals(() => root.querySelector<HTMLElement>(selector)!.click());
+      await stack.flush();
+    };
+    await click(modal, "[data-ps-set-default-avatar]");
+    expect(userAvatarImg.getAttribute("src")).toBe("/api/v1/personas/p-aria/avatar");
+    await click(modal, "[data-ps-inherit-avatar]");
+    expect(userAvatarImg.getAttribute("src")).toMatch(/^\/api\/v1\/images\/img_/);
+    expect(modal.querySelector("[data-ps-inherit-avatar]")).toBeNull();
+
+    // Even an alternate pinned to the same image as the default is a real override.
+    await click(modal, "[data-ps-use-chat-avatar]");
+    await click(drawer, "[data-ps-tab=avatars]");
+    await click(drawer, "[data-ps-inherit-avatar]");
+    expect(drawer.querySelector("[data-ps-inherit-avatar]")).toBeNull();
+    expect(modal.querySelector("[data-ps-inherit-avatar]")).toBeNull();
+    await click(modal, "[data-ps-set-default-avatar]");
+    expect(userAvatarImg.getAttribute("src")).toBe("/api/v1/personas/p-aria/avatar");
+
     const reports = await stack.shutdown();
     for (const report of reports.values()) {
       expect(report.clean).toBe(true);
@@ -216,6 +239,33 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     expect(newBubble.querySelector(".avatar img")!.getAttribute("src")).toMatch(/^\/api\/v1\/images\/img_/);
     expect(portraitEntry.handle.root.querySelector('[data-ps-portrait-label="blush"]')).not.toBeNull();
 
+    const drawer = fe.drawerTabs.get("persona_studio")!.root;
+    const click = async (selector: string) => {
+      fe.withGlobals(() => drawer.querySelector<HTMLElement>(selector)!.click());
+      await stack.flush();
+    };
+    const previous = fe.addChatMessage({ id: "older", content: "Hello", isUser: true, personaId: "p-aria" });
+    const other = fe.addChatMessage({ id: "other", content: "Hi", isUser: true, personaId: "p-lyra" });
+    const avatar = (bubble: Element) => bubble.querySelector(".avatar img")!.getAttribute("src");
+    const blush = avatar(newBubble);
+    const happy = drawer.querySelector("[data-ps-studio-expr=happy] img")!.getAttribute("src");
+    await click("[data-ps-expr-avatar=live]");
+    expect(avatar(previous)).toBe(blush);
+    await click("[data-ps-live-expr=happy]");
+    expect(avatar(previous)).toBe(happy);
+    expect(avatar(newBubble)).toBe(happy);
+    expect(previous.querySelector(".avatarBgImg")!.getAttribute("src")).toBe(happy);
+    expect(avatar(other)).toBe("/api/v1/personas/p-lyra/avatar");
+    previous.querySelector(".avatar img")!.setAttribute("src", "/api/v1/personas/p-aria/avatar");
+    fe.replayDecorators();
+    expect(avatar(previous)).toBe(happy);
+    await click("[data-ps-expr-avatar=off]");
+    expect(avatar(newBubble)).toBe("/api/v1/personas/p-aria/avatar");
+    expect(fe.floatWidgets.size).toBe(1);
+    await click("[data-ps-expr-avatar=stamp]");
+    expect(avatar(newBubble)).toBe(blush);
+    expect(avatar(previous)).toBe("/api/v1/personas/p-aria/avatar");
+
     // Revoking ui_panels live cleanly destroys portrait without crashing!
     stack.revokePermission("ui_panels");
     await new Promise((r) => setTimeout(r, 15));
@@ -272,12 +322,12 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
 
     // Configure Custom CSS & HTML Forum Signature for Aria inside the Style tab
     const drawerRoot = fe.drawerTabs.get("persona_studio")!.root;
-    const enabledBox = drawerRoot.querySelector('[data-ps-style-enabled="true"]') as HTMLInputElement;
+    const enabledBox = drawerRoot.querySelector('[data-ps-style-enabled="on"]') as HTMLButtonElement;
     const cssArea = drawerRoot.querySelector('[data-ps-style-css="true"]') as HTMLTextAreaElement;
     const sigArea = drawerRoot.querySelector('[data-ps-style-sig="true"]') as HTMLTextAreaElement;
     const saveBtn = drawerRoot.querySelector('[data-ps-save-style="true"]') as HTMLElement;
 
-    enabledBox.checked = true;
+    fe.withGlobals(() => enabledBox.click());
     cssArea.value = "& { border: 2px solid #a78bfa; } .message-body { letter-spacing: 0.02em; }";
     sigArea.value = '<div class="forum-sig"><em>~ {{persona_name}}, {{persona_title}} ~</em></div>';
     fe.withGlobals(() => saveBtn.click());
@@ -524,6 +574,171 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
     expect(fe.sanitizationStrips).toEqual([]);
   });
 
+  test("regex editor uses host fields, validates, saves and reopens a managed persona script", async () => {
+    const stack = createFullStackSpindleBench({ manifest, repoDir: REPO_DIR });
+    stack.backend.seedPersona(makePersona("p-aria", "Aria"));
+    stack.backend.setActivePersona("p-aria");
+    stack.backend.setActiveChat("chat-1");
+    await stack.loadBackend(BACKEND_BUNDLE);
+    const fe = await stack.openSession({
+      userId: "user-alice", frontendModulePath: FRONTEND_BUNDLE,
+      activeChat: { chatId: "chat-1", characterId: "char-1" },
+    });
+    await stack.flush();
+    const root = fe.drawerTabs.get("persona_studio")!.root;
+    const click = (selector: string) => fe.withGlobals(() => root.querySelector<HTMLElement>(selector)!.click());
+    const input = (key: string) => root.querySelector<HTMLInputElement>(`[data-ps-rx="${key}"] :is(input,textarea)`)!;
+    const type = (key: string, value: string) => {
+      input(key).value = value;
+      fe.withGlobals(() => input(key).dispatchEvent(new fe.window.Event("input", { bubbles: true })));
+    };
+    const toggle = (key: string) => fe.withGlobals(() => input(key).click());
+    click("[data-ps-tab=regexes]");
+    expect(input("name").value).toBe("New Script");
+    expect(root.querySelector("[data-ps-rx=folder] select")).not.toBeNull();
+    expect(input("ai_output").checked).toBe(true);
+    expect(input("g").checked && input("i").checked).toBe(true);
+    type("name", "Highlight");
+    type("find", "(");
+    click("[data-ps-add-regex]");
+    expect(root.querySelector("[role=alert]")!.textContent).toContain("Invalid");
+    expect(stack.backend.listRegexScriptsSnapshot()).toHaveLength(0);
+    type("find", "(hello)");
+    type("replace", "Say $1!");
+    input("replace").setSelectionRange(4, 6);
+    click(".ps-rx-tag");
+    expect(input("replace").value).toBe("Say <b>$1</b>!");
+    toggle("g");
+    toggle("i");
+    toggle("u");
+    toggle("v");
+    expect(input("u").checked).toBe(false);
+    toggle("v");
+    toggle("memory");
+    toggle("display");
+    toggle("run-on-edit");
+    type("min", "1");
+    type("max", "8");
+    click("[data-ps-tab=gallery]");
+    click("[data-ps-tab=regexes]");
+    expect(input("replace").value).toBe("Say <b>$1</b>!");
+    click("[data-ps-add-regex]");
+    await stack.flush();
+    const [original] = stack.backend.listRegexScriptsSnapshot();
+    expect(original).toMatchObject({
+      name: "Highlight", find_regex: "(hello)", replace_string: "Say <b>$1</b>!", flags: "",
+      scope: "chat", scope_id: "chat-1", placement: ["ai_output", "memory"], target: ["response", "display"],
+      min_depth: 1, max_depth: 8, run_on_edit: true, folder: "Persona: Aria",
+    });
+    expect(input("name").value).toBe("New Script");
+    type("name", "Unfinished script");
+    click("[data-ps-edit-regex]");
+    expect(input("replace").value).toBe("Say <b>$1</b>!");
+    expect(input("memory").checked).toBe(true);
+    type("name", "Edited");
+    click("[data-ps-add-regex]");
+    await stack.flush();
+    expect(stack.backend.listRegexScriptsSnapshot()).toHaveLength(1);
+    expect(stack.backend.listRegexScriptsSnapshot()[0]).toMatchObject({ id: original.id, name: "Edited" });
+    expect(input("name").value).toBe("Unfinished script");
+    click("[data-ps-edit-regex]");
+    toggle("enabled");
+    click("[data-ps-add-regex]");
+    await stack.flush();
+    expect(stack.backend.listRegexScriptsSnapshot()).toHaveLength(0);
+    for (const report of (await stack.shutdown()).values()) expect(report.clean).toBe(true);
+  });
+
+  test("style drafts survive mode switches, persona changes, refreshes and edits during save", async () => {
+    const stack = createFullStackSpindleBench({ manifest, repoDir: REPO_DIR });
+    stack.backend.seedPersona(makePersona("p-aria", "Aria"));
+    stack.backend.seedPersona(makePersona("p-lyra", "Lyra"));
+    stack.backend.setActivePersona("p-aria");
+    await stack.loadBackend(BACKEND_BUNDLE);
+    const fe = await stack.openSession({ userId: "user-alice", frontendModulePath: FRONTEND_BUNDLE });
+    await stack.flush();
+    const root = fe.drawerTabs.get("persona_studio")!.root;
+    const control = (selector: string) => root.querySelector<HTMLInputElement>(selector)!;
+    const click = (selector: string) => fe.withGlobals(() => control(selector).click());
+    const selectPersona = (id: string) => {
+      const picker = control("[data-ps-persona-selector]");
+      picker.value = id;
+      fe.withGlobals(() => picker.dispatchEvent(new fe.window.Event("change", { bubbles: true })));
+    };
+    const css = "[data-ps-style-css]";
+    const sig = "[data-ps-style-sig]";
+    const raw = "[data-ps-style-mode=custom_css]";
+    const box = "[data-ps-style-mode=box_studio]";
+    const save = "[data-ps-save-style]";
+    const dirty = () => !control("[role=status]").hidden;
+
+    click("[data-ps-tab=style]");
+    const before = stack.backend.sentToFrontend.length;
+    control(css).value = "  & { color: green; }  ";
+    control(sig).value = "Aria's signature";
+    control("[data-ps-sig-position]").value = "message_body_before";
+    click("[data-ps-style-enabled=on]");
+    click("[data-ps-style-important=off]");
+    expect(dirty()).toBe(true);
+    click(box);
+    await stack.flush();
+    expect(stack.backend.sentToFrontend.length).toBe(before);
+    expect(root.textContent).not.toContain("Saved user-message");
+    expect(control(sig).value).toBe("Aria's signature");
+    selectPersona("p-lyra");
+    expect(control(css).value).toBe("");
+    expect(control(sig).value).toBe("");
+    expect(dirty()).toBe(false);
+    selectPersona("p-aria");
+    click("[data-ps-killswitch-btn]");
+    await stack.flush();
+    expect(control(box).classList.contains("ps-active")).toBe(true);
+    click(raw);
+    expect(control(css).value).toBe("  & { color: green; }  ");
+    expect(control("[data-ps-style-enabled=on]").getAttribute("aria-pressed")).toBe("true");
+    expect(control("[data-ps-style-important=off]").getAttribute("aria-pressed")).toBe("true");
+    expect(control("[data-ps-sig-position]").value).toBe("message_body_before");
+
+    // Save from Box Studio with CSS hidden, then type before the backend replies.
+    click(box);
+    click(save);
+    control(sig).value = "Newer edit";
+    click("[data-ps-style-important=on]");
+    await stack.flush();
+    const response = stack.backend.sentToFrontend.at(-1)!.payload as BackendToFrontendMessage;
+    if (response.type !== "ps:snapshot") throw new Error("Expected save snapshot");
+    expect(response.snapshot.store.personas["p-aria"].messageStyle).toMatchObject({
+      styleMode: "box_studio", css: "& { color: green; }", signatureHtml: "Aria's signature",
+      enabled: true, forceImportant: false, signaturePosition: "message_body_before",
+    });
+    expect(control(sig).value).toBe("Newer edit");
+    expect(control("[data-ps-style-important=on]").getAttribute("aria-pressed")).toBe("true");
+    expect(dirty()).toBe(true);
+    click(raw);
+    expect(root.textContent).not.toContain("Saved user-message");
+    expect(control(css).value).toBe("& { color: green; }");
+    const storage = stack.backend.spindle.userStorage;
+    const write = storage.setJson;
+    try {
+      storage.setJson = async () => { throw new Error("Storage unavailable"); };
+      click(save);
+      await stack.flush();
+      expect(root.textContent).toContain("Storage unavailable");
+      expect(control(sig).value).toBe("Newer edit");
+      expect(dirty()).toBe(true);
+    } finally {
+      storage.setJson = write;
+    }
+    click(save);
+    await stack.flush();
+    expect(dirty()).toBe(false);
+    expect(control(sig).value).toBe("Newer edit");
+    expect(root.textContent).toContain("Saved user-message");
+    click(box);
+    expect(root.textContent).not.toContain("Saved user-message");
+    for (const report of (await stack.shutdown()).values()) expect(report.clean).toBe(true);
+  });
+
   test("Build Your Own Box (Box Studio) builds presets/colors/corners/icons/avatar, previews live, applies strictly to user chat bubbles, and exports to Custom CSS cleanly", async () => {
     const stack = createFullStackSpindleBench({
       manifest,
@@ -585,6 +800,9 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
 
     // Customize Colors tab (Dialogue Color)
     fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-tab="colors"]') as HTMLElement).click());
+    const hideBackdrop = modal.root.querySelector<HTMLButtonElement>("[data-ps-box-hide-avatar-bg=on]")!;
+    fe.withGlobals(() => hideBackdrop.click());
+    expect(hideBackdrop.getAttribute("aria-pressed")).toBe("true");
     const dlgColorInput = modal.root.querySelector('[data-ps-box-dialogue-color="true"]') as HTMLInputElement;
     dlgColorInput.value = "#7fffd4";
     fe.withGlobals(() => dlgColorInput.dispatchEvent(new fe.window.Event("input", { bubbles: true })));
@@ -593,6 +811,10 @@ describe("Persona Studio Fullstack (dist/backend.js + dist/frontend.js)", () => 
 
     // Customize Shape & Frame tab (Custom corner ratios)
     fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-tab="shape"]') as HTMLElement).click());
+    fe.withGlobals(() => modal.root.querySelector<HTMLButtonElement>("[data-ps-box-corner-uniform=off]")!.click());
+    expect(modal.root.querySelector("[data-ps-box-radius]")).toBeNull();
+    fe.withGlobals(() => modal.root.querySelector<HTMLButtonElement>("[data-ps-box-corner-uniform=on]")!.click());
+    expect(modal.root.querySelector("[data-ps-box-radius]")).not.toBeNull();
     fe.withGlobals(() => (modal.root.querySelector('[data-ps-box-corner-preset="speech_right"]') as HTMLElement).click());
     expect(readPreviewStyles()).toContain("20px 20px 4px 20px");
 

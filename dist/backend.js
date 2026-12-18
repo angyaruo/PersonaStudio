@@ -77,6 +77,7 @@ function createDefaultExpressionConfig() {
   return {
     mode: "manual",
     displayMode: "both",
+    useAsAvatar: false,
     sidecarConnectionId: null,
     sidecarModel: null,
     fallbackLabel: null,
@@ -502,7 +503,7 @@ function buildCreateDtoFromRule(rule, chatId, personaId, personaName) {
     name: rule.name,
     find_regex: rule.findRegex,
     replace_string: rule.replaceString,
-    flags: rule.flags || "g",
+    flags: rule.flags ?? "g",
     placement: rule.placement.length > 0 ? [...rule.placement] : ["user_input", "ai_output"],
     scope: "chat",
     scope_id: chatId,
@@ -515,7 +516,7 @@ function buildCreateDtoFromRule(rule, chatId, personaId, personaName) {
     disabled: false,
     sort_order: rule.sortOrder,
     description: rule.description || `Managed by Persona Studio (${personaName || personaId})`,
-    folder: buildManagedRegexFolderName(personaName),
+    folder: rule.folder?.trim() || buildManagedRegexFolderName(personaName),
     metadata: {
       [MANAGED_FLAG_KEY]: true,
       [MANAGED_PERSONA_KEY]: personaId,
@@ -524,7 +525,7 @@ function buildCreateDtoFromRule(rule, chatId, personaId, personaName) {
   };
 }
 function needsScriptUpdate(existing, desired) {
-  return existing.name !== desired.name || existing.find_regex !== desired.find_regex || existing.replace_string !== (desired.replace_string ?? "") || existing.flags !== (desired.flags ?? "g") || existing.target !== (desired.target ?? "display") || existing.min_depth !== (desired.min_depth ?? null) || existing.max_depth !== (desired.max_depth ?? null) || existing.run_on_edit !== Boolean(desired.run_on_edit) || existing.substitute_macros !== (desired.substitute_macros ?? "none") || existing.disabled !== Boolean(desired.disabled) || existing.sort_order !== (desired.sort_order ?? 0) || existing.description !== (desired.description ?? "") || existing.folder !== (desired.folder ?? "") || JSON.stringify(existing.placement) !== JSON.stringify(desired.placement ?? []) || JSON.stringify(existing.trim_strings) !== JSON.stringify(desired.trim_strings ?? []);
+  return existing.name !== desired.name || existing.find_regex !== desired.find_regex || existing.replace_string !== (desired.replace_string ?? "") || existing.flags !== (desired.flags ?? "g") || [existing.target].flat().join(",") !== [desired.target ?? "display"].flat().join(",") || existing.min_depth !== (desired.min_depth ?? null) || existing.max_depth !== (desired.max_depth ?? null) || existing.run_on_edit !== Boolean(desired.run_on_edit) || existing.substitute_macros !== (desired.substitute_macros ?? "none") || existing.disabled !== Boolean(desired.disabled) || existing.sort_order !== (desired.sort_order ?? 0) || existing.description !== (desired.description ?? "") || existing.folder !== (desired.folder ?? "") || JSON.stringify(existing.placement) !== JSON.stringify(desired.placement ?? []) || JSON.stringify(existing.trim_strings) !== JSON.stringify(desired.trim_strings ?? []);
 }
 async function syncPersonaRegexesForChat(spindle2, params) {
   if (!params.chatId || !spindle2.permissions.has("regex_scripts")) {
@@ -632,7 +633,7 @@ async function createRuleFromLibraryScript(spindle2, userId, personaId, sourceSc
     name: source.name,
     findRegex: source.find_regex,
     replaceString: source.replace_string,
-    flags: source.flags || "g",
+    flags: source.flags ?? "g",
     placement: source.placement.length > 0 ? [...source.placement] : ["user_input", "ai_output"],
     target: source.target || "display",
     minDepth: source.min_depth,
@@ -1388,9 +1389,25 @@ var VALID_PLACEMENTS = [
   "user_input",
   "ai_output",
   "world_info",
-  "reasoning"
+  "reasoning",
+  "memory"
 ];
 var VALID_TARGETS = ["prompt", "response", "display"];
+function parseRegexTargets(input) {
+  const values = Array.isArray(input) ? input : [input];
+  const targets = new Set;
+  for (const value of values) {
+    if (typeof value !== "string")
+      return null;
+    const target = value.trim().toLowerCase();
+    if (!VALID_TARGETS.includes(target))
+      return null;
+    targets.add(target);
+  }
+  if (!targets.size)
+    return null;
+  return targets.size === 1 ? [...targets][0] : [...targets];
+}
 var VALID_MACRO_MODES = [
   "none",
   "find",
@@ -1443,7 +1460,7 @@ function buildManifest(extensionVersion) {
         id: "persona_studio.expressions",
         label: "Persona Expressions & Config",
         scope: "global",
-        description: 'Persona expression sprites and detection settings. Use "config::<personaId>" (mode, displayMode, sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel) or "sprite::<personaId>::<expressionId>" (label, isFallback, isActiveInCurrentChat).'
+        description: 'Persona expression sprites and detection settings. Use "config::<personaId>" (mode, displayMode, useAsAvatar, sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel) or "sprite::<personaId>::<expressionId>" (label, isFallback, isActiveInCurrentChat).'
       },
       {
         id: "persona_studio.gallery",
@@ -1740,8 +1757,8 @@ function buildDocsTopics(grantedPermissions, userId, activePersona, activeChatId
         "Fields:",
         "- personaId (read-only), ruleId (read-only), sourceScriptId (read-only)",
         "- name (string), findRegex (string), replaceString (string), flags (string)",
-        '- placement (string[]): "user_input", "ai_output", "world_info", "reasoning"',
-        '- target (string): "prompt", "response", "display"',
+        '- placement (string[]): "user_input", "ai_output", "world_info", "reasoning", "memory"',
+        '- target (string or array): "prompt", "response", "display". An empty folder uses the managed persona folder.',
         "- minDepth (number|null), maxDepth (number|null), trimStrings (string[])",
         '- runOnEdit (boolean), substituteMacros ("none"|"find"|"raw"|"escaped"|"after"), disabled (boolean), sortOrder (number), description (string)',
         "",
@@ -1768,7 +1785,7 @@ function buildDocsTopics(grantedPermissions, userId, activePersona, activeChatId
       content: [
         "# Persona Expressions",
         "",
-        '- Config item ("config::<personaId>"): mode ("manual" | "sidecar" | "council"), displayMode ("both" | "avatar_only" | "portrait_only"), sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel.',
+        '- Config item ("config::<personaId>"): mode ("manual" | "sidecar" | "council"), displayMode ("both" | "avatar_only" | "portrait_only"), useAsAvatar (live expression when avatar display is enabled), sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel.',
         '- Sprite item ("sprite::<personaId>::<expressionId>"): label, isFallback, isActiveInCurrentChat, imageId (read-only).'
       ].join(`
 `)
@@ -1994,6 +2011,7 @@ async function readFullItem(spindle2, deps, userId, surfaceId, itemId) {
           item: {
             personaId: pid,
             ruleId: "__new__",
+            folder: "",
             name: "",
             findRegex: "",
             replaceString: "",
@@ -2024,6 +2042,7 @@ async function readFullItem(spindle2, deps, userId, surfaceId, itemId) {
         item: {
           personaId: pid,
           ruleId: rule.id,
+          folder: rule.folder ?? "",
           name: rule.name,
           findRegex: rule.findRegex,
           replaceString: rule.replaceString,
@@ -2113,6 +2132,7 @@ async function readFullItem(spindle2, deps, userId, surfaceId, itemId) {
             personaId: pid,
             mode: cfg.mode,
             displayMode: cfg.displayMode,
+            useAsAvatar: cfg.useAsAvatar,
             sidecarConnectionId: cfg.sidecarConnectionId,
             sidecarModel: cfg.sidecarModel,
             fallbackLabel: cfg.fallbackLabel,
@@ -2402,13 +2422,16 @@ async function handleWriteField(spindle2, deps, userId, surfaceId, itemId, field
         if (arr.value.length > 0)
           placement = arr.value;
       }
-      const target = typeof spec.target === "string" && VALID_TARGETS.includes(spec.target) ? spec.target : "display";
+      const target = parseRegexTargets(spec.target ?? "display");
+      if (!target)
+        return { ok: false, error: "Choose at least one valid regex target." };
       const now = Date.now();
-      const { store: store2 } = await deps.storeManager.mutate(userId, (s) => {
+      const { store } = await deps.storeManager.mutate(userId, (s) => {
         const data = getOrCreatePersonaData(s, pid);
         const newRule = {
           id: `prx_${crypto.randomUUID().slice(0, 10)}`,
           name,
+          folder: typeof spec.folder === "string" ? spec.folder.trim() : "",
           findRegex,
           replaceString: typeof spec.replaceString === "string" ? spec.replaceString : "",
           flags,
@@ -2428,11 +2451,11 @@ async function handleWriteField(spindle2, deps, userId, surfaceId, itemId, field
         };
         data.regexRules.push(newRule);
       });
-      const chatId2 = await deps.resolveActiveChatId(userId);
-      const activePersona2 = await deps.resolveActivePersona(userId);
-      deps.pushMacroValues(store2, activePersona2?.id ?? pid, chatId2);
+      const chatId = await deps.resolveActiveChatId(userId);
+      const activePersona = await deps.resolveActivePersona(userId);
+      deps.pushMacroValues(store, activePersona?.id ?? pid, chatId);
       await deps.pushSnapshotToUser(userId, {
-        explicitChatId: chatId2,
+        explicitChatId: chatId,
         syncRegex: true,
         notice: `LumiAgent added regex "${name}".`
       });
@@ -2465,13 +2488,21 @@ async function handleWriteField(spindle2, deps, userId, surfaceId, itemId, field
           rule.name = value.trim();
           break;
         }
+        case "folder": {
+          if (typeof value !== "string") {
+            writeErr = "folder must be a string.";
+            return;
+          }
+          rule.folder = value.trim();
+          break;
+        }
         case "findRegex": {
           if (typeof value !== "string" || !value.trim()) {
             writeErr = "findRegex must be a non-empty string.";
             return;
           }
           try {
-            new RegExp(value, rule.flags || "g");
+            new RegExp(value, rule.flags ?? "g");
           } catch (err) {
             writeErr = `Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}`;
             return;
@@ -2521,13 +2552,9 @@ async function handleWriteField(spindle2, deps, userId, surfaceId, itemId, field
           break;
         }
         case "target": {
-          if (typeof value !== "string") {
-            writeErr = 'target must be "prompt", "response", or "display".';
-            return;
-          }
-          const norm = value.trim().toLowerCase();
-          if (!VALID_TARGETS.includes(norm)) {
-            writeErr = `Invalid target "${value}". Allowed: prompt, response, display.`;
+          const norm = parseRegexTargets(value);
+          if (!norm) {
+            writeErr = "Choose at least one target from prompt, response, display.";
             return;
           }
           rule.target = norm;
@@ -2870,13 +2897,14 @@ async function handleWriteField(spindle2, deps, userId, surfaceId, itemId, field
             cfg.sidecarModel = parsed.value;
             break;
           }
+          case "useAsAvatar":
           case "portraitVisible": {
             const parsed = coerceBoolean(value);
             if (!parsed.ok) {
               writeErr = parsed.error;
               return;
             }
-            cfg.portraitVisible = parsed.value;
+            cfg[field] = parsed.value;
             break;
           }
           case "fallbackLabel": {
@@ -3592,6 +3620,8 @@ async function pushSnapshotToUser(userId, opts) {
   sendToUser(userId, {
     type: "ps:snapshot",
     snapshot,
+    ...opts?.styleSaveId ? { styleSaveId: opts.styleSaveId } : {},
+    ...opts?.regexSavedFor ? { regexSavedFor: opts.regexSavedFor } : {},
     ...opts?.notice ? { notice: opts.notice } : {}
   }, opts?.frontendSessionId);
   return snapshot;
@@ -4470,7 +4500,7 @@ async function handleFrontendMessage(msg, userId, frontendSessionId) {
         if (!findRegex.trim())
           throw new Error("Find regex pattern is required.");
         try {
-          new RegExp(findRegex, msg.rule.flags || "g");
+          new RegExp(findRegex, msg.rule.flags ?? "g");
         } catch (err) {
           throw new Error(`Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}`);
         }
@@ -4478,8 +4508,11 @@ async function handleFrontendMessage(msg, userId, frontendSessionId) {
           const data = getOrCreatePersonaData(s, msg.personaId);
           const now = Date.now();
           const existing = msg.rule.id ? data.regexRules.find((r) => r.id === msg.rule.id) : undefined;
+          if (msg.rule.id && !existing)
+            throw new Error("This regex rule no longer exists.");
           if (existing) {
             existing.name = name;
+            existing.folder = msg.rule.folder?.trim() ?? existing.folder;
             existing.findRegex = findRegex;
             existing.replaceString = msg.rule.replaceString ?? existing.replaceString;
             existing.flags = msg.rule.flags ?? existing.flags;
@@ -4498,6 +4531,7 @@ async function handleFrontendMessage(msg, userId, frontendSessionId) {
             const rule = {
               id: `prx_${crypto.randomUUID().slice(0, 10)}`,
               name,
+              folder: msg.rule.folder?.trim() ?? "",
               findRegex,
               replaceString: msg.rule.replaceString ?? "",
               flags: msg.rule.flags ?? "g",
@@ -4521,6 +4555,7 @@ async function handleFrontendMessage(msg, userId, frontendSessionId) {
         await pushSnapshotToUser(userId, {
           explicitChatId: msg.activeChatId,
           syncRegex: true,
+          regexSavedFor: msg.personaId,
           notice: `Saved persona regex "${name}".`
         });
         return;
@@ -4596,6 +4631,7 @@ async function handleFrontendMessage(msg, userId, frontendSessionId) {
           };
         });
         await pushSnapshotToUser(userId, {
+          styleSaveId: msg.styleSaveId,
           notice: cssWarnings.length > 0 ? `Saved custom style (${cssWarnings[0]})` : "Saved user-message custom style & signature."
         });
         return;
@@ -4612,7 +4648,12 @@ async function handleFrontendMessage(msg, userId, frontendSessionId) {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    sendToUser(userId, { type: "ps:error", action: msg.type, message }, frontendSessionId);
+    sendToUser(userId, {
+      type: "ps:error",
+      action: msg.type,
+      message,
+      ...msg.type === "ps:style:update" && msg.styleSaveId ? { styleSaveId: msg.styleSaveId } : {}
+    }, frontendSessionId);
   }
 }
 registerPushMacros();

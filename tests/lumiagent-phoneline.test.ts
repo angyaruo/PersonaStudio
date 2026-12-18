@@ -529,6 +529,10 @@ describe("LumiAgent (Mousey) Phone Line integration (persona_studio.phoneline)",
     expect(listed.total).toBe(1);
     expect(listed.items[0].brief?.personaId).toBe("p-aria");
     const ruleItemId = listed.items[0].id;
+    for (const [field, value] of [["target", ["prompt", "display"]], ["folder", "Dialogue"]] as const) {
+      const result = await harness.simulateUpdateExternal("user-alice", "persona_studio.regexes", ruleItemId, field, value);
+      expect(result.writeRes.ok).toBe(true);
+    }
 
     // edit_external on replaceString
     const editedReplace = await harness.simulateEditExternal(
@@ -545,6 +549,7 @@ describe("LumiAgent (Mousey) Phone Line integration (persona_studio.phoneline)",
     const allScripts = (await bench.spindle.regex_scripts.list({ userId: "user-alice" })).data;
     expect(allScripts.some((s) => s.id === "user-native-script")).toBe(true);
     expect(allScripts.some((s) => s.scope === "chat" && s.name.includes("Whisper formatter"))).toBe(true);
+    expect(allScripts.find(s => s.scope === "chat")).toMatchObject({ folder: "Dialogue", target: ["prompt", "display"] });
 
     // Invalid regex rejected cleanly
     const invalidWrite = await harness.simulateUpdateExternal(
@@ -765,6 +770,9 @@ describe("LumiAgent (Mousey) Phone Line integration (persona_studio.phoneline)",
       ).writeRes.ok,
     ).toBe(true);
     expect(await bench.resolveMacro("persona_expression")).toBe("happy");
+    expect((await harness.simulateUpdateExternal(
+      "user-alice", "persona_studio.expressions", "config::p-aria", "useAsAvatar", true,
+    )).writeRes.ok).toBe(true);
 
     const galList = await harness.callPhoneline<{ items: Array<{ id: string }> }>({
       op: "list_items",

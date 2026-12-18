@@ -29,7 +29,7 @@ import {
   type PersonaMessageStyleConfig,
   type PersonaSummary,
 } from "../shared/types";
-import { el, svgIcon } from "./helpers";
+import { el, svgIcon, togglePills } from "./helpers";
 import { BOX_STUDIO_ICON_SVG } from "./styles";
 
 type BoxModalTabId = "presets" | "colors" | "shape" | "icons" | "avatar";
@@ -435,19 +435,13 @@ export function openBoxStudioModal(
         }),
       ]);
 
-      const hideBgCheckbox = el("input", {
-        attrs: { type: "checkbox", "data-ps-box-hide-avatar-bg": "true" },
-        onChange: () => {
-          draft.hideAvatarBg = hideBgCheckbox.checked;
-          syncPreviewStyle();
-        },
-      }) as HTMLInputElement;
-      hideBgCheckbox.checked = draft.hideAvatarBg;
-
       panelContainer.appendChild(
         el("div", { className: "ps-header" }, [
           el("span", { className: "ps-row" }, [el("strong", { text: "Body Fill:" }), fillPills]),
-          el("label", { className: "ps-row" }, [hideBgCheckbox, "Hide blurred avatar backdrop"]),
+          togglePills("Hide blurred avatar backdrop", "box-hide-avatar-bg", draft.hideAvatarBg, value => {
+            draft.hideAvatarBg = value;
+            syncPreviewStyle();
+          }),
         ]),
       );
 
@@ -538,21 +532,13 @@ export function openBoxStudioModal(
         ]),
       );
 
-      const uniformCheckbox = el("input", {
-        attrs: { type: "checkbox", "data-ps-box-corner-uniform": "true" },
-        onChange: () => {
-          draft.cornerUniform = uniformCheckbox.checked;
-          if (draft.cornerUniform) {
-            draft.cornerRadius = draft.cornerTL;
-          }
+      panelContainer.appendChild(
+        togglePills("Link all four corners", "box-corner-uniform", draft.cornerUniform, value => {
+          draft.cornerUniform = value;
+          if (value) draft.cornerRadius = draft.cornerTL;
           syncPreviewStyle();
           renderPanel();
-        },
-      }) as HTMLInputElement;
-      uniformCheckbox.checked = draft.cornerUniform;
-
-      panelContainer.appendChild(
-        el("label", { className: "ps-row" }, [uniformCheckbox, "Link all 4 corners uniformly"]),
+        }),
       );
 
       if (draft.cornerUniform) {

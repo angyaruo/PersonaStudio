@@ -39,11 +39,11 @@ function buildCreateDtoFromRule(
     name: rule.name,
     find_regex: rule.findRegex,
     replace_string: rule.replaceString,
-    flags: rule.flags || "g",
-    placement: rule.placement.length > 0 ? [...rule.placement] : ["user_input", "ai_output"],
+    flags: rule.flags ?? "g",
+    placement: rule.placement.length > 0 ? [...rule.placement] as RegexScriptCreateDTO["placement"] : ["user_input", "ai_output"],
     scope: "chat",
     scope_id: chatId,
-    target: rule.target || "display",
+    target: (rule.target || "display") as RegexScriptCreateDTO["target"],
     min_depth: rule.minDepth,
     max_depth: rule.maxDepth,
     trim_strings: [...rule.trimStrings],
@@ -52,7 +52,7 @@ function buildCreateDtoFromRule(
     disabled: false,
     sort_order: rule.sortOrder,
     description: rule.description || `Managed by Persona Studio (${personaName || personaId})`,
-    folder: buildManagedRegexFolderName(personaName),
+    folder: rule.folder?.trim() || buildManagedRegexFolderName(personaName),
     metadata: {
       [MANAGED_FLAG_KEY]: true,
       [MANAGED_PERSONA_KEY]: personaId,
@@ -67,7 +67,7 @@ function needsScriptUpdate(existing: RegexScriptDTO, desired: RegexScriptCreateD
     || existing.find_regex !== desired.find_regex
     || existing.replace_string !== (desired.replace_string ?? "")
     || existing.flags !== (desired.flags ?? "g")
-    || existing.target !== (desired.target ?? "display")
+    || [existing.target].flat().join(",") !== [desired.target ?? "display"].flat().join(",")
     || existing.min_depth !== (desired.min_depth ?? null)
     || existing.max_depth !== (desired.max_depth ?? null)
     || existing.run_on_edit !== Boolean(desired.run_on_edit)
@@ -256,7 +256,7 @@ export async function createRuleFromLibraryScript(
     name: source.name,
     findRegex: source.find_regex,
     replaceString: source.replace_string,
-    flags: source.flags || "g",
+    flags: source.flags ?? "g",
     placement: source.placement.length > 0 ? [...source.placement] : ["user_input", "ai_output"],
     target: source.target || "display",
     minDepth: source.min_depth,

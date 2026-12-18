@@ -11,7 +11,6 @@ import { PERSONA_STUDIO_CSS } from "./frontend/styles";
 
 export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
   let latestSnapshot: PersonaStudioSnapshot | null = null;
-  let lastNotice: string | null = null;
   const modelsByConnection = new Map<string, Array<{ id: string; label: string }>>();
   const disposers: Array<() => void> = [];
 
@@ -54,13 +53,10 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
     },
   });
 
-  const applySnapshot = (snapshot: PersonaStudioSnapshot, notice?: string) => {
+  const applySnapshot = (snapshot: PersonaStudioSnapshot, notice?: string, styleSaveId?: string) => {
     latestSnapshot = snapshot;
-    if (notice !== undefined) {
-      lastNotice = notice;
-    }
     chatIntegration.syncFromSnapshot(snapshot);
-    studioPanel?.render(snapshot, lastNotice);
+    studioPanel?.render(snapshot, notice, styleSaveId ? { id: styleSaveId, ok: true } : undefined);
     addonFoldersEnhancer.syncFromSnapshot(snapshot);
   };
 
@@ -70,24 +66,27 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
       if (!isBackendMessage(raw)) return;
       switch (raw.type) {
         case "ps:snapshot":
-          applySnapshot(raw.snapshot, raw.notice);
+          if (raw.regexSavedFor) studioPanel?.regexSaved(raw.regexSavedFor);
+          applySnapshot(raw.snapshot, raw.notice, raw.styleSaveId);
           break;
         case "ps:models":
           modelsByConnection.set(raw.connectionId, raw.models);
           if (latestSnapshot) {
-            studioPanel?.render(latestSnapshot, lastNotice);
+            studioPanel?.render(latestSnapshot);
           }
           break;
         case "ps:toast":
-          lastNotice = raw.message;
           if (latestSnapshot) {
-            studioPanel?.render(latestSnapshot, lastNotice);
+            studioPanel?.render(latestSnapshot, raw.message);
           }
           break;
         case "ps:error":
-          lastNotice = `Error (${raw.action}): ${raw.message}`;
           if (latestSnapshot) {
-            studioPanel?.render(latestSnapshot, lastNotice);
+            studioPanel?.render(
+              latestSnapshot,
+              `Error (${raw.action}): ${raw.message}`,
+              raw.styleSaveId ? { id: raw.styleSaveId, ok: false } : undefined,
+            );
           }
           break;
       }

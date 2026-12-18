@@ -29,7 +29,7 @@ type PersonaExpressionConfig = PersonaStudioData["expressionConfig"];
 type ExpressionMode = PersonaExpressionConfig["mode"];
 type ExpressionDisplayMode = PersonaExpressionConfig["displayMode"];
 type RegexPlacement = PersonaRegexRule["placement"][number];
-type RegexTarget = PersonaRegexRule["target"];
+type RegexTarget = Extract<PersonaRegexRule["target"], string>;
 type RegexMacroMode = PersonaRegexRule["substituteMacros"];
 
 // ---------------------------------------------------------------------------
@@ -140,9 +140,23 @@ const VALID_PLACEMENTS: readonly RegexPlacement[] = [
   "ai_output",
   "world_info",
   "reasoning",
+  "memory",
 ];
 
 const VALID_TARGETS: readonly RegexTarget[] = ["prompt", "response", "display"];
+
+function parseRegexTargets(input: unknown): PersonaRegexRule["target"] | null {
+  const values = Array.isArray(input) ? input : [input];
+  const targets = new Set<RegexTarget>();
+  for (const value of values) {
+    if (typeof value !== "string") return null;
+    const target = value.trim().toLowerCase() as RegexTarget;
+    if (!VALID_TARGETS.includes(target)) return null;
+    targets.add(target);
+  }
+  if (!targets.size) return null;
+  return targets.size === 1 ? [...targets][0] : [...targets];
+}
 
 const VALID_MACRO_MODES: readonly RegexMacroMode[] = [
   "none",
@@ -208,7 +222,7 @@ function buildManifest(extensionVersion: string): PhonelineSurfaceManifest {
         label: "Persona Expressions & Config",
         scope: "global",
         description:
-          'Persona expression sprites and detection settings. Use "config::<personaId>" (mode, displayMode, sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel) or "sprite::<personaId>::<expressionId>" (label, isFallback, isActiveInCurrentChat).',
+          'Persona expression sprites and detection settings. Use "config::<personaId>" (mode, displayMode, useAsAvatar, sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel) or "sprite::<personaId>::<expressionId>" (label, isFallback, isActiveInCurrentChat).',
       },
       {
         id: "persona_studio.gallery",
@@ -563,8 +577,8 @@ function buildDocsTopics(
         "Fields:",
         "- personaId (read-only), ruleId (read-only), sourceScriptId (read-only)",
         "- name (string), findRegex (string), replaceString (string), flags (string)",
-        '- placement (string[]): "user_input", "ai_output", "world_info", "reasoning"',
-        '- target (string): "prompt", "response", "display"',
+        '- placement (string[]): "user_input", "ai_output", "world_info", "reasoning", "memory"',
+        '- target (string or array): "prompt", "response", "display". An empty folder uses the managed persona folder.',
         "- minDepth (number|null), maxDepth (number|null), trimStrings (string[])",
         '- runOnEdit (boolean), substituteMacros ("none"|"find"|"raw"|"escaped"|"after"), disabled (boolean), sortOrder (number), description (string)',
         "",
@@ -589,7 +603,7 @@ function buildDocsTopics(
       content: [
         "# Persona Expressions",
         "",
-        '- Config item ("config::<personaId>"): mode ("manual" | "sidecar" | "council"), displayMode ("both" | "avatar_only" | "portrait_only"), sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel.',
+        '- Config item ("config::<personaId>"): mode ("manual" | "sidecar" | "council"), displayMode ("both" | "avatar_only" | "portrait_only"), useAsAvatar (live expression when avatar display is enabled), sidecarConnectionId, sidecarModel, fallbackLabel, portraitVisible, queuedNextLabel, activeLabel.',
         '- Sprite item ("sprite::<personaId>::<expressionId>"): label, isFallback, isActiveInCurrentChat, imageId (read-only).',
       ].join("\n"),
     },
@@ -837,6 +851,7 @@ async function readFullItem(
           item: {
             personaId: pid,
             ruleId: "__new__",
+            folder: "",
             name: "",
             findRegex: "",
             replaceString: "",
@@ -867,6 +882,7 @@ async function readFullItem(
         item: {
           personaId: pid,
           ruleId: rule.id,
+          folder: rule.folder ?? "",
           name: rule.name,
           findRegex: rule.findRegex,
           replaceString: rule.replaceString,
@@ -961,6 +977,7 @@ async function readFullItem(
             personaId: pid,
             mode: cfg.mode,
             displayMode: cfg.displayMode,
+            useAsAvatar: cfg.useAsAvatar,
             sidecarConnectionId: cfg.sidecarConnectionId,
             sidecarModel: cfg.sidecarModel,
             fallbackLabel: cfg.fallbackLabel,
@@ -1276,10 +1293,8 @@ async function handleWriteField(
         if (arr.value.length > 0) placement = arr.value as RegexPlacement[];
       }
 
-      const target: RegexTarget =
-        typeof spec.target === "string" && VALID_TARGETS.includes(spec.target as RegexTarget)
-          ? (spec.target as RegexTarget)
-          : "display";
+      const target = parseRegexTargets(spec.target ?? "display");
+      if (!target) return { ok: false, error: "Choose at least one valid regex target." };
 
       const now = Date.now();
       const { store } = await deps.storeManager.mutate(userId, (s) => {
@@ -1287,6 +1302,7 @@ async function handleWriteField(
         const newRule: PersonaRegexRule = {
           id: `prx_${crypto.randomUUID().slice(0, 10)}`,
           name,
+          folder: typeof spec.folder === "string" ? spec.folder.trim() : "",
           findRegex,
           replaceString: typeof spec.replaceString === "string" ? spec.replaceString : "",
           flags,
@@ -1351,6 +1367,14 @@ async function handleWriteField(
           rule.name = value.trim();
           break;
         }
+        case "folder": {
+          if (typeof value !== "string") {
+            writeErr = "folder must be a string.";
+            return;
+          }
+          rule.folder = value.trim();
+          break;
+        }
         case "findRegex": {
           if (typeof value !== "string" || !value.trim()) {
             writeErr = "findRegex must be a non-empty string.";
@@ -1358,7 +1382,7 @@ async function handleWriteField(
           }
           try {
             // eslint-disable-next-line no-new
-            new RegExp(value, rule.flags || "g");
+            new RegExp(value, rule.flags ?? "g");
           } catch (err) {
             writeErr = `Invalid regex pattern: ${err instanceof Error ? err.message : String(err)}`;
             return;
@@ -1409,13 +1433,9 @@ async function handleWriteField(
           break;
         }
         case "target": {
-          if (typeof value !== "string") {
-            writeErr = 'target must be "prompt", "response", or "display".';
-            return;
-          }
-          const norm = value.trim().toLowerCase() as RegexTarget;
-          if (!VALID_TARGETS.includes(norm)) {
-            writeErr = `Invalid target "${value}". Allowed: prompt, response, display.`;
+          const norm = parseRegexTargets(value);
+          if (!norm) {
+            writeErr = "Choose at least one target from prompt, response, display.";
             return;
           }
           rule.target = norm;
@@ -1753,13 +1773,14 @@ async function handleWriteField(
             cfg.sidecarModel = parsed.value;
             break;
           }
+          case "useAsAvatar":
           case "portraitVisible": {
             const parsed = coerceBoolean(value);
             if (!parsed.ok) {
               writeErr = parsed.error;
               return;
             }
-            cfg.portraitVisible = parsed.value;
+            cfg[field] = parsed.value;
             break;
           }
           case "fallbackLabel": {

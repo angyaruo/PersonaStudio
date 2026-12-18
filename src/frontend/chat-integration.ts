@@ -19,6 +19,9 @@ import {
   type SignaturePosition,
 } from "../shared/types";
 import {
+  avatarInheritanceControl,
+  extractPersonaIdFromAvatarUrl,
+  liveExpressionButton,
   el,
   registerHostDomDecorator,
   registerHostIntent,
@@ -177,14 +180,20 @@ export function createChatIntegration(
     const chatId = getActiveChatId(ctx, snapshot);
     const chatState = chatId && snapshot ? snapshot.store.chats[chatId] : undefined;
     const stamp = chatState?.messageVisuals[messageId];
-    const personaId = stamp?.personaId ?? snapshot?.activePersonaId ?? null;
+    const avatar = bubble.querySelector('img[data-ps-orig-src], [class*="avatar" i] img, img[class*="avatar" i]');
+    const original = avatar?.getAttribute("data-ps-orig-src") ?? avatar?.getAttribute("src") ?? "";
+    const personaId = snapshot ? stamp?.personaId ?? bubble.getAttribute("data-persona-id")
+      ?? extractPersonaIdFromAvatarUrl(original) ?? snapshot.activePersonaId : null;
     const persona = findPersonaSummary(snapshot, personaId);
     const pData = personaId && snapshot ? snapshot.store.personas[personaId] : undefined;
 
     let avatarImageId: string | null = null;
     const displayMode = pData?.expressionConfig.displayMode ?? "both";
-    if (displayMode !== "portrait_only" && stamp?.expressionImageId) {
-      avatarImageId = stamp.expressionImageId;
+    const live = displayMode !== "portrait_only" && pData?.expressionConfig.useAsAvatar;
+    const current = snapshot && personaId ? resolveEffectiveExpression(snapshot.store, personaId, chatId) : null;
+    const sprite = live ? current?.imageId : stamp?.expressionImageId;
+    if (displayMode !== "portrait_only" && sprite) {
+      avatarImageId = sprite;
     } else if (stamp?.altAvatarImageId) {
       avatarImageId = stamp.altAvatarImageId;
     } else if (snapshot && personaId) {
@@ -192,11 +201,7 @@ export function createChatIntegration(
       if (activeAlt) avatarImageId = activeAlt.imageId;
     }
 
-    const expressionLabel =
-      stamp?.expressionLabel
-      ?? (snapshot && personaId
-        ? resolveEffectiveExpression(snapshot.store, personaId, chatId)?.label ?? null
-        : null);
+    const expressionLabel = live ? current?.label ?? null : stamp?.expressionLabel ?? current?.label ?? null;
 
     return {
       messageId,
@@ -223,10 +228,6 @@ export function createChatIntegration(
     const targetSrc = info.avatarImageId ? imageUrlFromId(info.avatarImageId) : null;
 
     const nextSig = `${info.personaId ?? ""}|${targetSrc ?? ""}|${showBadge ? info.expressionLabel : ""}`;
-    if (headerSignatures.get(root) === nextSig) {
-      return;
-    }
-    headerSignatures.set(root, nextSig);
 
     if (info.personaId) {
       if (bubble.getAttribute("data-persona-studio-persona") !== info.personaId) {
@@ -272,6 +273,9 @@ export function createChatIntegration(
       }
     }
 
+    // Lumiverse can replace avatar nodes without changing the message or its badge.
+    if (headerSignatures.get(root) === nextSig) return;
+    headerSignatures.set(root, nextSig);
     // Optional tiny expression label indicator on the user message when expression is stamped
     if (showBadge && info.expressionLabel) {
       const existingBadge = root.querySelector("[data-ps-msg-expression]") as HTMLElement | null;
@@ -610,6 +614,8 @@ export function createChatIntegration(
       ]),
     ]);
 
+    const inheritance = snapshot && avatarInheritanceControl(snapshot, personaId, chatId, callbacks.send);
+    if (inheritance) altSection.appendChild(inheritance);
     const altGrid = el("div", { className: "ps-grid" });
     // Base avatar card
     altGrid.appendChild(
@@ -960,13 +966,16 @@ export function createChatIntegration(
       modeRow.appendChild(
         el("button", {
           className: "ps-btn ps-btn-sm",
-          text: pData.expressionConfig.portraitVisible ? "Hide Portrait" : "Show Portrait",
+          text: pData.expressionConfig.portraitVisible && pData.expressionConfig.displayMode !== "avatar_only"
+            ? "Hide Portrait" : "Show Portrait",
           attrs: { type: "button", "data-ps-toggle-portrait": "true" },
           onClick: () => {
             callbacks.send({
               type: "ps:expr:update_config",
               personaId,
-              patch: { portraitVisible: !pData.expressionConfig.portraitVisible },
+              patch: pData.expressionConfig.displayMode === "avatar_only"
+                ? { portraitVisible: true, displayMode: "both" }
+                : { portraitVisible: !pData.expressionConfig.portraitVisible },
             });
           },
         }),
@@ -1030,6 +1039,10 @@ export function createChatIntegration(
                 attrs: { src: imageUrlFromId(expr.imageId), alt: expr.label },
               }),
               el("span", { text: expr.label }),
+              chatId && pData?.expressionConfig.useAsAvatar && pData.expressionConfig.displayMode !== "portrait_only"
+                ? liveExpressionButton(chatId, personaId, expr.label,
+                    snapshot?.store.chats[chatId]?.activeExpressionByPersona[personaId] === expr.label, callbacks.send)
+                : null,
               chatId
                 ? el("button", {
                     className: "ps-btn ps-btn-sm ps-btn-primary",
@@ -1113,6 +1126,7 @@ export function createChatIntegration(
         headerRoots.add(root);
         applyUserMessageHeader(root, callbacks.getSnapshot());
         return () => {
+          applyUserMessageHeader(root, null);
           headerRoots.delete(root);
         };
       },

@@ -14,6 +14,7 @@ function createDefaultExpressionConfig() {
   return {
     mode: "manual",
     displayMode: "both",
+    useAsAvatar: false,
     sidecarConnectionId: null,
     sidecarModel: null,
     fallbackLabel: null,
@@ -155,6 +156,59 @@ function el(tag, opts, children) {
     }
   }
   return node;
+}
+function pillGroup(label, key, options, initial, onChange) {
+  const row = el("div", { className: "ps-row", attrs: { role: "group", "aria-label": label } });
+  for (const [value, text] of options) {
+    const button = el("button", {
+      className: "ps-choice",
+      text,
+      attrs: { type: "button", [`data-ps-${key}`]: value, "aria-pressed": String(value === initial) },
+      onClick: () => {
+        if (button.getAttribute("aria-pressed") === "true")
+          return;
+        for (const sibling of row.children)
+          sibling.setAttribute("aria-pressed", String(sibling === button));
+        onChange(value);
+      }
+    });
+    row.appendChild(button);
+  }
+  return el("div", { className: "ps-choice-field" }, [
+    el("span", { className: "ps-choice-title", text: label }),
+    row
+  ]);
+}
+function togglePills(label, key, checked, change) {
+  return pillGroup(label, key, [["off", "Off"], ["on", "On"]], checked ? "on" : "off", (v) => change(v === "on"));
+}
+function liveExpressionButton(chatId, personaId, label, active, send) {
+  return el("button", {
+    className: "ps-btn ps-btn-sm",
+    text: active ? "Clear current" : "Use now",
+    attrs: { type: "button", "data-ps-live-expr": label, "aria-pressed": String(active) },
+    onClick: () => send({ type: "ps:expr:set_active", chatId, personaId, label: active ? null : label })
+  });
+}
+function avatarInheritanceControl(snapshot, personaId, chatId, send) {
+  if (!chatId)
+    return null;
+  const overrides = snapshot.store.chats[chatId]?.activeAltAvatarByPersona;
+  const pinned = overrides && Object.hasOwn(overrides, personaId);
+  const data = snapshot.store.personas[personaId];
+  const label = data?.altAvatars.find((a) => a.id === data.defaultAltAvatarId)?.label ?? "Base Avatar";
+  return el("div", { className: "ps-row" }, [
+    el("span", {
+      className: "ps-subtitle",
+      text: pinned ? "This chat has its own avatar." : `Using persona default · ${label}`
+    }),
+    pinned && el("button", {
+      className: "ps-btn ps-btn-sm",
+      text: "Use persona default",
+      attrs: { type: "button", title: `Follow persona default (${label})`, "data-ps-inherit-avatar": "true" },
+      onClick: () => send({ type: "ps:avatar:set_chat_active", chatId, personaId, avatarId: "inherit" })
+    })
+  ]);
 }
 function svgIcon(svgMarkup, extraClass, color) {
   const span = document.createElement("span");
@@ -314,6 +368,35 @@ var PERSONA_STUDIO_CSS = `
   gap: 6px;
 }
 
+.ps-choice-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ps-choice-title {
+  color: var(--lumiverse-text-dim, inherit);
+  font-size: calc(10px * var(--lumiverse-font-scale, 1));
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.ps-choice {
+  appearance: none;
+  font: inherit;
+  font-size: calc(12px * var(--lumiverse-font-scale, 1));
+  color: var(--lumiverse-text, inherit);
+  border: 1px solid var(--lumiverse-border, #8886);
+  background: var(--lumiverse-fill-subtle, transparent);
+  border-radius: 999px;
+  padding: 4px 12px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.ps-choice:hover, .ps-choice[aria-pressed="true"] {
+  color: var(--lumiverse-primary, #9183f6);
+  border-color: currentColor;
+  background: var(--lumiverse-primary-010, color-mix(in srgb, currentColor 10%, transparent));
+}
+.ps-choice[aria-pressed="true"] { font-weight: 600; }
+.ps-choice:focus-visible, .ps-rx-token:focus-visible { outline: 2px solid var(--lumiverse-primary, #9183f6); outline-offset: 2px; }
+.ps-setting-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 12px; }
+
 /* Sleek icon-led studio drawer tab bar */
 .ps-tabs {
   display: grid;
@@ -393,7 +476,7 @@ var PERSONA_STUDIO_CSS = `
 .ps-btn-danger {
   background: rgba(235, 77, 92, 0.14);
   border-color: rgba(235, 77, 92, 0.4);
-  color: #ff9ba4;
+  color: var(--lumiverse-danger, var(--lumiverse-error, var(--lumiverse-text, #ff9ba4)));
 }
 
 .ps-btn-sm {
@@ -430,6 +513,48 @@ var PERSONA_STUDIO_CSS = `
   flex-direction: column;
   gap: 8px;
 }
+
+.ps-rx-editor { gap: 12px; padding: 14px; min-width: 0; }
+.ps-rx-header strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-rx-badge {
+  padding: 2px 7px;
+  color: var(--lumiverse-info, #67a4dd);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  font-size: 11px;
+  border-radius: 4px;
+}
+.ps-rx-badge[data-target="response"] { color: var(--lumiverse-success, #42ad97); }
+.ps-rx-badge[data-target="prompt"] { color: var(--lumiverse-warning, #d99942); }
+.ps-rx-field { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ps-rx-field :is(textarea, input:not([type="checkbox"]), select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.ps-rx-field textarea { font-family: var(--lumiverse-mono, monospace); min-height: 54px; resize: vertical; }
+.ps-rx-label { color: var(--lumiverse-text-dim, inherit); font-size: calc(11px * var(--lumiverse-font-scale, 1)); font-weight: 500; }
+.ps-rx-label span { margin-left: 6px; opacity: .75; font-size: .93em; font-weight: 400; }
+.ps-rx-tokens { gap: 4px; }
+.ps-rx-editor [data-ps-rx="choices"] { grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr)); }
+.ps-rx-token {
+  border: 1px solid var(--lumiverse-border, #8886);
+  border-radius: 4px;
+  background: var(--lumiverse-bg, transparent);
+  color: var(--lumiverse-text-dim, inherit);
+  padding: 3px 5px;
+  font: calc(10px * var(--lumiverse-font-scale, 1)) var(--lumiverse-mono, monospace);
+  cursor: pointer;
+}
+.ps-rx-tag { color: var(--lumiverse-info, var(--lumiverse-primary, #9988ff)); }
+.ps-rx-tag:nth-child(5) { margin-left: 5px; }
+.ps-rx-token:hover { border-color: currentColor; color: var(--lumiverse-primary, #9988ff); }
+.ps-rx-flags { display: flex; flex-wrap: wrap; max-width: 185px; gap: 7px 4px; }
+.ps-rx-flags > div { flex: 0 0 calc(25% - 3px); }
+.ps-rx-checks { gap: 8px 10px; }
+.ps-rx-more > summary { cursor: pointer; color: var(--lumiverse-primary, #9988ff); font-size: 12px; text-align: right; }
+.ps-rx-more > div { margin-top: 10px; }
+.ps-rx-editor [role="alert"] { color: var(--lumiverse-danger, #e56565); overflow-wrap: anywhere; }
+.ps-rx-editor [role="alert"]:empty { display: none; }
+.ps-rx-actions { justify-content: flex-end; }
+.ps-rx-library { flex: 1 1 150px; min-width: 0; max-width: 100%; }
+[data-ps-regex-rule] { overflow-wrap: anywhere; }
 
 .ps-grid {
   display: grid;
@@ -903,7 +1028,7 @@ var PERSONA_STUDIO_CSS = `
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--lumiverse-text-muted, #aeb4c7);
+  color: var(--lumiverse-text-muted, var(--lumiverse-text-dim, #aeb4c7));
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -1118,7 +1243,7 @@ var PERSONA_STUDIO_CSS = `
 }
 
 .ps-empty {
-  color: var(--lumiverse-text-muted, #9aa0b4);
+  color: var(--lumiverse-text-muted, var(--lumiverse-text-dim, #9aa0b4));
   font-size: 12px;
   text-align: center;
   padding: 12px;
@@ -3056,13 +3181,18 @@ function createChatIntegration(ctx, callbacks) {
     const chatId = getActiveChatId(ctx, snapshot);
     const chatState = chatId && snapshot ? snapshot.store.chats[chatId] : undefined;
     const stamp = chatState?.messageVisuals[messageId];
-    const personaId = stamp?.personaId ?? snapshot?.activePersonaId ?? null;
+    const avatar = bubble.querySelector('img[data-ps-orig-src], [class*="avatar" i] img, img[class*="avatar" i]');
+    const original = avatar?.getAttribute("data-ps-orig-src") ?? avatar?.getAttribute("src") ?? "";
+    const personaId = snapshot ? stamp?.personaId ?? bubble.getAttribute("data-persona-id") ?? extractPersonaIdFromAvatarUrl(original) ?? snapshot.activePersonaId : null;
     const persona = findPersonaSummary(snapshot, personaId);
     const pData = personaId && snapshot ? snapshot.store.personas[personaId] : undefined;
     let avatarImageId = null;
     const displayMode = pData?.expressionConfig.displayMode ?? "both";
-    if (displayMode !== "portrait_only" && stamp?.expressionImageId) {
-      avatarImageId = stamp.expressionImageId;
+    const live = displayMode !== "portrait_only" && pData?.expressionConfig.useAsAvatar;
+    const current = snapshot && personaId ? resolveEffectiveExpression(snapshot.store, personaId, chatId) : null;
+    const sprite = live ? current?.imageId : stamp?.expressionImageId;
+    if (displayMode !== "portrait_only" && sprite) {
+      avatarImageId = sprite;
     } else if (stamp?.altAvatarImageId) {
       avatarImageId = stamp.altAvatarImageId;
     } else if (snapshot && personaId) {
@@ -3070,7 +3200,7 @@ function createChatIntegration(ctx, callbacks) {
       if (activeAlt)
         avatarImageId = activeAlt.imageId;
     }
-    const expressionLabel = stamp?.expressionLabel ?? (snapshot && personaId ? resolveEffectiveExpression(snapshot.store, personaId, chatId)?.label ?? null : null);
+    const expressionLabel = live ? current?.label ?? null : stamp?.expressionLabel ?? current?.label ?? null;
     return {
       messageId,
       personaId,
@@ -3092,10 +3222,6 @@ function createChatIntegration(ctx, callbacks) {
     const showBadge = Boolean(info.expressionLabel) && Boolean(pData) && pData?.expressionConfig.displayMode !== "portrait_only";
     const targetSrc = info.avatarImageId ? imageUrlFromId(info.avatarImageId) : null;
     const nextSig = `${info.personaId ?? ""}|${targetSrc ?? ""}|${showBadge ? info.expressionLabel : ""}`;
-    if (headerSignatures.get(root) === nextSig) {
-      return;
-    }
-    headerSignatures.set(root, nextSig);
     if (info.personaId) {
       if (bubble.getAttribute("data-persona-studio-persona") !== info.personaId) {
         bubble.setAttribute("data-persona-studio-persona", info.personaId);
@@ -3124,6 +3250,9 @@ function createChatIntegration(ctx, callbacks) {
         img.removeAttribute("data-ps-orig-src");
       }
     }
+    if (headerSignatures.get(root) === nextSig)
+      return;
+    headerSignatures.set(root, nextSig);
     if (showBadge && info.expressionLabel) {
       const existingBadge = root.querySelector("[data-ps-msg-expression]");
       if (existingBadge) {
@@ -3376,6 +3505,9 @@ function createChatIntegration(ctx, callbacks) {
         }, [svgIcon(UPLOAD_ICON_SVG), el("span", { text: "Upload" })]) : el("span", { className: "ps-subtitle", text: 'Grant "images" to upload' })
       ])
     ]);
+    const inheritance = snapshot && avatarInheritanceControl(snapshot, personaId, chatId, callbacks.send);
+    if (inheritance)
+      altSection.appendChild(inheritance);
     const altGrid = el("div", { className: "ps-grid" });
     altGrid.appendChild(el("div", {
       className: !activeAlt ? "ps-thumb-card ps-selected" : "ps-thumb-card",
@@ -3658,13 +3790,13 @@ function createChatIntegration(ctx, callbacks) {
     if (pData && snapshot?.grantedPermissions.includes("ui_panels")) {
       modeRow.appendChild(el("button", {
         className: "ps-btn ps-btn-sm",
-        text: pData.expressionConfig.portraitVisible ? "Hide Portrait" : "Show Portrait",
+        text: pData.expressionConfig.portraitVisible && pData.expressionConfig.displayMode !== "avatar_only" ? "Hide Portrait" : "Show Portrait",
         attrs: { type: "button", "data-ps-toggle-portrait": "true" },
         onClick: () => {
           callbacks.send({
             type: "ps:expr:update_config",
             personaId,
-            patch: { portraitVisible: !pData.expressionConfig.portraitVisible }
+            patch: pData.expressionConfig.displayMode === "avatar_only" ? { portraitVisible: true, displayMode: "both" } : { portraitVisible: !pData.expressionConfig.portraitVisible }
           });
         }
       }));
@@ -3714,6 +3846,7 @@ function createChatIntegration(ctx, callbacks) {
             attrs: { src: imageUrlFromId(expr.imageId), alt: expr.label }
           }),
           el("span", { text: expr.label }),
+          chatId && pData?.expressionConfig.useAsAvatar && pData.expressionConfig.displayMode !== "portrait_only" ? liveExpressionButton(chatId, personaId, expr.label, snapshot?.store.chats[chatId]?.activeExpressionByPersona[personaId] === expr.label, callbacks.send) : null,
           chatId ? el("button", {
             className: "ps-btn ps-btn-sm ps-btn-primary",
             text: isQueued ? "Queued" : "Use Next Msg",
@@ -3782,6 +3915,7 @@ function createChatIntegration(ctx, callbacks) {
       headerRoots.add(root);
       applyUserMessageHeader(root, callbacks.getSnapshot());
       return () => {
+        applyUserMessageHeader(root, null);
         headerRoots.delete(root);
       };
     },
@@ -4212,17 +4346,12 @@ function openBoxStudioModal(ctx, opts) {
           }
         })
       ]);
-      const hideBgCheckbox = el("input", {
-        attrs: { type: "checkbox", "data-ps-box-hide-avatar-bg": "true" },
-        onChange: () => {
-          draft.hideAvatarBg = hideBgCheckbox.checked;
-          syncPreviewStyle();
-        }
-      });
-      hideBgCheckbox.checked = draft.hideAvatarBg;
       panelContainer.appendChild(el("div", { className: "ps-header" }, [
         el("span", { className: "ps-row" }, [el("strong", { text: "Body Fill:" }), fillPills]),
-        el("label", { className: "ps-row" }, [hideBgCheckbox, "Hide blurred avatar backdrop"])
+        togglePills("Hide blurred avatar backdrop", "box-hide-avatar-bg", draft.hideAvatarBg, (value) => {
+          draft.hideAvatarBg = value;
+          syncPreviewStyle();
+        })
       ]));
       const colorGrid = el("div", { className: "ps-box-form-grid" }, [
         makeColorPickerRow("Body Color 1", draft.bodyBgColor, "data-ps-box-bg1", (v) => {
@@ -4286,19 +4415,13 @@ function openBoxStudioModal(ctx, opts) {
           }
         })))
       ]));
-      const uniformCheckbox = el("input", {
-        attrs: { type: "checkbox", "data-ps-box-corner-uniform": "true" },
-        onChange: () => {
-          draft.cornerUniform = uniformCheckbox.checked;
-          if (draft.cornerUniform) {
-            draft.cornerRadius = draft.cornerTL;
-          }
-          syncPreviewStyle();
-          renderPanel();
-        }
-      });
-      uniformCheckbox.checked = draft.cornerUniform;
-      panelContainer.appendChild(el("label", { className: "ps-row" }, [uniformCheckbox, "Link all 4 corners uniformly"]));
+      panelContainer.appendChild(togglePills("Link all four corners", "box-corner-uniform", draft.cornerUniform, (value) => {
+        draft.cornerUniform = value;
+        if (value)
+          draft.cornerRadius = draft.cornerTL;
+        syncPreviewStyle();
+        renderPanel();
+      }));
       if (draft.cornerUniform) {
         panelContainer.appendChild(makeSliderRow("Corner Radius", draft.cornerRadius, 0, 36, "px", "data-ps-box-radius", (v) => {
           draft.cornerRadius = v;
@@ -4510,6 +4633,301 @@ function openBoxStudioModal(ctx, opts) {
   return { close };
 }
 
+// src/frontend/regex-editor.ts
+var FLAGS = [
+  ["g", "Global"],
+  ["i", "Ignore case"],
+  ["m", "Multiline"],
+  ["s", "Dot matches newlines"],
+  ["u", "Unicode"],
+  ["v", "Unicode sets"],
+  ["d", "Match indices"],
+  ["y", "Sticky"]
+];
+var PLACEMENTS = [
+  ["user_input", "User"],
+  ["ai_output", "AI"],
+  ["world_info", "WI"],
+  ["reasoning", "CoT"],
+  ["memory", "Memory"]
+];
+var TARGETS = [["prompt", "Prompt"], ["response", "Response"], ["display", "Display"]];
+function regexDraft(rule) {
+  return {
+    id: rule?.id,
+    name: rule?.name ?? "New Script",
+    folder: rule?.folder ?? "",
+    findRegex: rule?.findRegex ?? "",
+    replaceString: rule?.replaceString ?? "",
+    flags: rule?.flags ?? "gi",
+    placement: new Set(rule?.placement ?? ["ai_output"]),
+    targets: new Set([rule?.target ?? "response"].flat()),
+    disabled: rule?.disabled ?? false,
+    runOnEdit: rule?.runOnEdit ?? false,
+    macros: rule?.substituteMacros ?? "none",
+    description: rule?.description ?? "",
+    min: String(rule?.minDepth ?? ""),
+    max: String(rule?.maxDepth ?? ""),
+    trim: rule?.trimStrings.join(`
+`) ?? "",
+    expanded: false
+  };
+}
+function mountRegexEditor(ctx, card, draft, folders, save, cancel) {
+  const ui = ctx.components;
+  const handles = [];
+  function mount(handle) {
+    handles.push(handle);
+    return handle;
+  }
+  const slot = (parent, key, className = "") => {
+    const div = el("div", { className, attrs: { "data-ps-rx": key } });
+    parent.appendChild(div);
+    return div;
+  };
+  const field = (parent, key, label, hint) => {
+    const group = el("div", { className: "ps-rx-field" }, [
+      el("div", { className: "ps-rx-label" }, [label, hint ? el("span", { text: hint }) : null])
+    ]);
+    parent.appendChild(group);
+    return slot(group, key);
+  };
+  const title = el("strong", { text: draft.name });
+  const header = el("div", { className: "ps-row ps-rx-header" }, [svgIcon(REGEX_ICON_SVG), title]);
+  card.appendChild(header);
+  const badges = slot(header, "targets", "ps-row");
+  const showTargets = () => {
+    badges.replaceChildren(...TARGETS.filter(([value]) => draft.targets.has(value)).map(([value, label]) => el("span", { className: "ps-rx-badge", text: label[0], attrs: { title: label, "data-target": value } })));
+  };
+  showTargets();
+  mount(ui.mountSwitch(slot(header, "enabled"), {
+    checked: !draft.disabled,
+    ariaLabel: "Enable script",
+    onChange: (enabled) => {
+      draft.disabled = !enabled;
+    }
+  }));
+  mount(ui.mountTextInput(field(card, "name", "Name"), {
+    value: draft.name,
+    ariaLabel: "Name",
+    onChange: (name) => {
+      draft.name = name;
+      title.textContent = name || "New Script";
+    }
+  }));
+  const folder = mount(ui.mountFolderDropdown(field(card, "folder", "Folder"), {
+    value: draft.folder,
+    folders,
+    placeholder: "No folder",
+    onChange: (name) => {
+      draft.folder = name;
+    },
+    onCreateFolder: (name) => {
+      const value = name.trim();
+      if (!value)
+        return;
+      if (!folders.includes(value))
+        folders.push(value);
+      draft.folder = value;
+      folder.update({ folders: [...folders], value });
+    }
+  }));
+  const find = field(card, "find", "Find", "Regex pattern · Use (parentheses) to capture groups");
+  mount(ui.mountTextArea(find, {
+    value: draft.findRegex,
+    rows: 2,
+    ariaLabel: "Find",
+    placeholder: "e.g. \\(OOC:.*?\\) or <tag>(.*?)</tag>",
+    onChange: (value) => {
+      draft.findRegex = value;
+    }
+  }));
+  const replace = field(card, "replace", "Replace with", "Supports capture groups and HTML");
+  const tokens = el("div", { className: "ps-row ps-rx-tokens" });
+  replace.before(tokens);
+  const replacement = mount(ui.mountTextArea(replace, {
+    value: draft.replaceString,
+    rows: 2,
+    ariaLabel: "Replace with",
+    placeholder: "Leave empty to delete matches, or use $1, $& and HTML",
+    onChange: (value) => {
+      draft.replaceString = value;
+    }
+  }));
+  for (const token of ["$&", "$1", "$2", '""', "<b>", "<i>", "<span>", "<mark>", "<del>"]) {
+    const tag = token.startsWith("<") ? token.slice(1, -1) : "";
+    const button = el("button", {
+      className: tag ? "ps-rx-token ps-rx-tag" : "ps-rx-token",
+      text: token,
+      attrs: { type: "button", title: token === '""' ? "Clear replacement" : tag ? "Wrap selection or $1" : "Insert " + token },
+      onClick: () => {
+        const area = replace.querySelector("textarea");
+        const value = draft.replaceString;
+        const start = area?.selectionStart ?? value.length;
+        const end = area?.selectionEnd ?? start;
+        const insert = tag ? (tag === "span" ? '<span class="">' : token) + (value.slice(start, end) || "$1") + "</" + tag + ">" : token;
+        draft.replaceString = token === '""' ? "" : value.slice(0, start) + insert + value.slice(end);
+        replacement.update({ value: draft.replaceString });
+        replacement.focus();
+        const caret = Math.min(start + insert.length, draft.replaceString.length);
+        area?.ownerDocument.defaultView?.requestAnimationFrame?.(() => {
+          if (area.isConnected)
+            area.setSelectionRange(caret, caret);
+        });
+      }
+    });
+    button.addEventListener("mousedown", (ev) => ev.preventDefault());
+    tokens.appendChild(button);
+  }
+  const pair = slot(card, "choices", "ps-setting-pair");
+  const flags = field(pair, "flags", "Flags");
+  flags.className = "ps-rx-flags";
+  const flagControls = new Map;
+  for (const [flag, hint] of FLAGS) {
+    const target = slot(flags, flag);
+    target.title = hint;
+    flagControls.set(flag, mount(ui.mountCheckbox(target, {
+      label: flag,
+      checked: draft.flags.includes(flag),
+      onChange: (checked) => {
+        const next = new Set(draft.flags);
+        if (checked && (flag === "u" || flag === "v")) {
+          const other = flag === "u" ? "v" : "u";
+          next.delete(other);
+          flagControls.get(other)?.update({ checked: false });
+        }
+        if (checked)
+          next.add(flag);
+        else
+          next.delete(flag);
+        draft.flags = FLAGS.map(([key]) => key).filter((key) => next.has(key)).join("");
+      }
+    })));
+  }
+  function checks(parent, options, values) {
+    parent.className = "ps-row ps-rx-checks";
+    for (const [value, label] of options) {
+      mount(ui.mountCheckbox(slot(parent, value), {
+        label,
+        checked: values.has(value),
+        onChange: (checked) => {
+          if (checked)
+            values.add(value);
+          else
+            values.delete(value);
+          showTargets();
+        }
+      }));
+    }
+  }
+  checks(field(pair, "placement", "Applies to"), PLACEMENTS, draft.placement);
+  const more = el("details", { className: "ps-rx-more" }, [el("summary", { text: "All options…" })]);
+  card.appendChild(more);
+  more.open = draft.expanded;
+  more.addEventListener("toggle", () => {
+    draft.expanded = more.open;
+  });
+  checks(field(more, "target", "Target"), TARGETS, draft.targets);
+  const depths = slot(more, "depth", "ps-setting-pair");
+  for (const key of ["min", "max"]) {
+    const label = key === "min" ? "Minimum depth" : "Maximum depth";
+    const input = el("input", {
+      className: "ps-input",
+      attrs: { type: "number", min: "0", placeholder: "No limit", "aria-label": label, value: draft[key] },
+      onInput: () => {
+        draft[key] = input.value;
+      }
+    });
+    field(depths, key, label).appendChild(input);
+  }
+  const macros = el("select", {
+    className: "ps-select",
+    attrs: { "aria-label": "Macro substitution" },
+    onChange: () => {
+      draft.macros = macros.value;
+    }
+  }, ["none", "find", "raw", "escaped", "after"].map((value) => el("option", { text: value[0].toUpperCase() + value.slice(1), attrs: { value } })));
+  macros.value = draft.macros;
+  field(more, "macros", "Macro substitution").appendChild(macros);
+  mount(ui.mountCheckbox(slot(more, "run-on-edit"), {
+    checked: draft.runOnEdit,
+    label: "Run on edit",
+    onChange: (value) => {
+      draft.runOnEdit = value;
+    }
+  }));
+  mount(ui.mountTextArea(field(more, "trim", "Trim strings", "One per line"), {
+    value: draft.trim,
+    rows: 2,
+    ariaLabel: "Trim strings",
+    onChange: (value) => {
+      draft.trim = value;
+    }
+  }));
+  mount(ui.mountTextInput(field(more, "description", "Description"), {
+    value: draft.description,
+    ariaLabel: "Description",
+    onChange: (value) => {
+      draft.description = value;
+    }
+  }));
+  const error = el("div", { attrs: { role: "alert" } });
+  const submit = () => {
+    if (!draft.name.trim())
+      return "Enter a script name.";
+    if (!draft.findRegex.trim())
+      return "Enter a pattern in Find.";
+    if (!draft.placement.size)
+      return "Choose at least one option under Applies to.";
+    if (!draft.targets.size)
+      return "Choose at least one target under All options.";
+    try {
+      new RegExp(draft.findRegex, draft.flags);
+    } catch (e) {
+      return e instanceof Error ? e.message : "Invalid regular expression.";
+    }
+    const minDepth = draft.min === "" ? null : Number(draft.min);
+    const maxDepth = draft.max === "" ? null : Number(draft.max);
+    if ([minDepth, maxDepth].some((n) => n !== null && (!Number.isInteger(n) || n < 0)) || minDepth !== null && maxDepth !== null && minDepth > maxDepth) {
+      return "Check the depth range under All options.";
+    }
+    const targets = [...draft.targets];
+    save({
+      id: draft.id,
+      name: draft.name.trim(),
+      folder: draft.folder,
+      findRegex: draft.findRegex,
+      replaceString: draft.replaceString,
+      flags: draft.flags,
+      placement: [...draft.placement],
+      target: targets.length === 1 ? targets[0] : targets,
+      minDepth,
+      maxDepth,
+      trimStrings: draft.trim.split(/\r?\n/).filter(Boolean),
+      runOnEdit: draft.runOnEdit,
+      substituteMacros: draft.macros,
+      disabled: draft.disabled,
+      description: draft.description
+    });
+    return "";
+  };
+  card.append(error, el("div", { className: "ps-row ps-rx-actions" }, [
+    el("button", { text: draft.id ? "Cancel" : "Reset", className: "ps-btn ps-btn-sm", attrs: { type: "button" }, onClick: cancel }),
+    el("button", {
+      text: draft.id ? "Save changes" : "Save script",
+      className: "ps-btn ps-btn-primary",
+      attrs: { type: "button", "data-ps-add-regex": "true" },
+      onClick: () => {
+        error.textContent = submit();
+      }
+    })
+  ]));
+  return () => {
+    for (const handle of handles)
+      handle.destroy();
+  };
+}
+
 // src/frontend/studio-panel.ts
 var STUDIO_TABS = [
   { id: "gallery", label: "Gallery", iconSvg: GALLERY_STACK_ICON_SVG },
@@ -4528,6 +4946,17 @@ function createStudioPanel(ctx, callbacks) {
   let previewSignatureInjected = null;
   let removeTabPreviewStyle = null;
   let activeBoxModal = null;
+  const styleDrafts = new Map;
+  const regexDrafts = new Map;
+  const regexEdits = new Map;
+  const finishRegexEdit = (personaId) => {
+    if (!regexEdits.delete(personaId))
+      regexDrafts.delete(personaId);
+  };
+  let destroyEditor = null;
+  const pendingStyleSaves = new Map;
+  let captureStyleDraft = null;
+  let saveSequence = 0;
   const disposers = [];
   const drawerHandle = ctx.ui.registerDrawerTab({
     id: "persona_studio",
@@ -4823,6 +5252,9 @@ function createStudioPanel(ctx, callbacks) {
         }
       })
     ]));
+    const inheritance = avatarInheritanceControl(snapshot, persona.id, chatId, callbacks.send);
+    if (inheritance)
+      section.appendChild(inheritance);
     const grid = el("div", { className: "ps-grid" });
     grid.appendChild(el("div", { className: !activeAlt ? "ps-thumb-card ps-selected" : "ps-thumb-card" }, [
       el("img", {
@@ -4927,30 +5359,33 @@ function createStudioPanel(ctx, callbacks) {
       el("option", { text: "Council Tool Auto-Select", attrs: { value: "council" } })
     ]);
     modeSelect.value = cfg.mode;
-    const displaySelect = el("select", {
-      className: "ps-select",
-      attrs: { "data-ps-expr-display": "true" },
-      onChange: (ev) => {
-        const val = ev.target.value;
+    const portrait = cfg.displayMode !== "avatar_only" && cfg.portraitVisible;
+    const avatar = cfg.displayMode === "portrait_only" ? "off" : cfg.useAsAvatar ? "live" : "stamp";
+    const configCard = el("div", { className: "ps-card" }, [
+      el("div", { className: "ps-row" }, [el("label", { text: "Detection mode" }), modeSelect]),
+      pillGroup("Use expressions as avatar", "expr-avatar", [
+        ["off", "Off"],
+        ["stamp", "Per message"],
+        ["live", "Live"]
+      ], avatar, (value) => {
         callbacks.send({
           type: "ps:expr:update_config",
           personaId: persona.id,
-          patch: { displayMode: val }
+          patch: {
+            useAsAvatar: value === "live",
+            displayMode: value === "off" ? "portrait_only" : portrait ? "both" : "avatar_only",
+            portraitVisible: portrait
+          }
         });
-      }
-    }, [
-      el("option", { text: "Both (Message Avatar + Portrait)", attrs: { value: "both" } }),
-      el("option", { text: "Message Avatar Only", attrs: { value: "avatar_only" } }),
-      el("option", { text: "Floating Portrait Only", attrs: { value: "portrait_only" } })
-    ]);
-    displaySelect.value = cfg.displayMode;
-    const configCard = el("div", { className: "ps-card" }, [
-      el("div", { className: "ps-row" }, [
-        el("label", { text: "Detection Mode:" }),
-        modeSelect,
-        el("label", { text: "Display:" }),
-        displaySelect
-      ])
+      }),
+      el("span", { className: "ps-subtitle", text: avatar === "live" ? "Use the current expression on this persona’s messages in this chat." : avatar === "stamp" ? "Each message keeps the expression it was sent with." : "Keep your base or alternate avatar." }),
+      togglePills("Floating portrait", "studio-toggle-portrait", portrait, (value) => {
+        callbacks.send({
+          type: "ps:expr:update_config",
+          personaId: persona.id,
+          patch: { portraitVisible: value, displayMode: avatar === "off" ? "portrait_only" : value ? "both" : "avatar_only" }
+        });
+      })
     ]);
     if (cfg.mode === "sidecar") {
       const genBanner = buildPermissionBanner(snapshot, "generation", "Sidecar auto-detection");
@@ -5006,24 +5441,10 @@ function createStudioPanel(ctx, callbacks) {
         text: 'Council members can invoke the "Set Persona Expression" tool automatically.'
       }));
     }
-    if (cfg.displayMode !== "avatar_only") {
+    if (portrait) {
       const uiBanner = buildPermissionBanner(snapshot, "ui_panels", "Floating Persona Portrait panel");
       if (uiBanner)
         configCard.appendChild(uiBanner);
-      configCard.appendChild(el("div", { className: "ps-row" }, [
-        el("button", {
-          className: cfg.portraitVisible ? "ps-btn ps-btn-sm ps-btn-primary" : "ps-btn ps-btn-sm",
-          text: cfg.portraitVisible ? "Portrait Sprite: Visible" : "Portrait Sprite: Hidden",
-          attrs: { type: "button", "data-ps-studio-toggle-portrait": "true" },
-          onClick: () => {
-            callbacks.send({
-              type: "ps:expr:update_config",
-              personaId: persona.id,
-              patch: { portraitVisible: !cfg.portraitVisible }
-            });
-          }
-        })
-      ]));
     }
     section.appendChild(configCard);
     section.appendChild(el("div", { className: "ps-row" }, [
@@ -5074,6 +5495,7 @@ function createStudioPanel(ctx, callbacks) {
         }),
         el("strong", { text: expr.label }),
         el("div", { className: "ps-row" }, [
+          chatId && avatar === "live" ? liveExpressionButton(chatId, persona.id, expr.label, snapshot.store.chats[chatId]?.activeExpressionByPersona[persona.id] === expr.label, callbacks.send) : null,
           chatId ? el("button", {
             className: "ps-btn ps-btn-sm ps-btn-primary",
             text: "Queue Next",
@@ -5295,7 +5717,7 @@ function createStudioPanel(ctx, callbacks) {
     section.appendChild(uncatCard);
     return section;
   }
-  function renderRegexesTab(snapshot, persona, data) {
+  function renderRegexesTab(snapshot, persona, data, container) {
     const chatId = ctx.getActiveChat()?.chatId ?? snapshot.activeChatId;
     const section = el("div", { className: "ps-col", attrs: { "data-ps-tab-content": "regexes" } });
     const permBanner = buildPermissionBanner(snapshot, "regex_scripts", "Syncing persona regexes");
@@ -5304,7 +5726,7 @@ function createStudioPanel(ctx, callbacks) {
     section.appendChild(el("div", { className: "ps-header" }, [
       el("span", {
         className: "ps-subtitle",
-        text: `Synced to active chat: ${snapshot.syncedRegexCount} managed rule(s). Never modifies your own regex scripts.`
+        text: `${snapshot.syncedRegexCount} scripts synced to this chat`
       }),
       el("button", {
         className: "ps-btn ps-btn-sm",
@@ -5313,54 +5735,24 @@ function createStudioPanel(ctx, callbacks) {
         onClick: () => callbacks.send({ type: "ps:regex:sync_now", activeChatId: chatId })
       })
     ]));
-    const nameIn = el("input", { className: "ps-input", attrs: { type: "text", placeholder: "Rule name" } });
-    const findIn = el("input", { className: "ps-input", attrs: { type: "text", placeholder: "Find regex (e.g. \\bfoo\\b)" } });
-    const replaceIn = el("input", { className: "ps-input", attrs: { type: "text", placeholder: "Replace with" } });
-    const flagsIn = el("input", { className: "ps-input", attrs: { type: "text", value: "g", placeholder: "Flags" } });
-    const targetSel = el("select", { className: "ps-select" }, [
-      el("option", { text: "Display", attrs: { value: "display" } }),
-      el("option", { text: "Prompt", attrs: { value: "prompt" } }),
-      el("option", { text: "Response", attrs: { value: "response" } })
-    ]);
-    const placementSel = el("select", { className: "ps-select" }, [
-      el("option", { text: "User + AI", attrs: { value: "both" } }),
-      el("option", { text: "User Input Only", attrs: { value: "user_input" } }),
-      el("option", { text: "AI Output Only", attrs: { value: "ai_output" } })
-    ]);
-    section.appendChild(el("div", { className: "ps-card" }, [
-      el("strong", { text: "Add Persona Regex Rule" }),
-      el("div", { className: "ps-row" }, [nameIn, findIn, replaceIn]),
-      el("div", { className: "ps-row" }, [
-        flagsIn,
-        targetSel,
-        placementSel,
-        el("button", {
-          className: "ps-btn ps-btn-primary",
-          text: "+ Add Rule",
-          attrs: { type: "button", "data-ps-add-regex": "true" },
-          onClick: () => {
-            const pVal = placementSel.value;
-            const placement = pVal === "user_input" ? ["user_input"] : pVal === "ai_output" ? ["ai_output"] : ["user_input", "ai_output"];
-            callbacks.send({
-              type: "ps:regex:upsert",
-              personaId: persona.id,
-              activeChatId: chatId,
-              rule: {
-                name: nameIn.value,
-                findRegex: findIn.value,
-                replaceString: replaceIn.value,
-                flags: flagsIn.value || "g",
-                target: targetSel.value,
-                placement
-              }
-            });
-          }
-        })
-      ])
-    ]));
+    const editor = el("div", { className: "ps-card ps-rx-editor" });
+    section.appendChild(editor);
+    container.appendChild(section);
+    const draft = regexEdits.get(persona.id) ?? regexDrafts.get(persona.id) ?? regexDraft();
+    if (!draft.id)
+      regexDrafts.set(persona.id, draft);
+    const folders = [...new Set([
+      ...data.regexRules.map((rule) => rule.folder ?? ""),
+      ...snapshot.libraryRegexes.map((rule) => rule.folder),
+      draft.folder
+    ].filter(Boolean))].sort();
+    destroyEditor = mountRegexEditor(ctx, editor, draft, folders, (rule) => callbacks.send({ type: "ps:regex:upsert", personaId: persona.id, activeChatId: chatId, rule }), () => {
+      finishRegexEdit(persona.id);
+      render(callbacks.getSnapshot(), null);
+    });
     const importable = snapshot.libraryRegexes.filter((r) => !r.managedByPersonaStudio);
     if (importable.length > 0) {
-      const importSel = el("select", { className: "ps-select" }, importable.map((r) => el("option", {
+      const importSel = el("select", { className: "ps-select ps-rx-library", attrs: { "aria-label": "Import from library" } }, importable.map((r) => el("option", {
         text: `${r.name} [${r.scope}/${r.target}]`,
         attrs: { value: r.id }
       })));
@@ -5389,13 +5781,25 @@ function createStudioPanel(ctx, callbacks) {
         className: "ps-empty",
         text: "No regex rules attached to this persona yet."
       }));
-      return section;
+      return;
     }
     for (const rule of data.regexRules) {
+      if (draft.id === rule.id)
+        continue;
       section.appendChild(el("div", { className: "ps-card", attrs: { "data-ps-regex-rule": rule.id } }, [
         el("div", { className: "ps-header" }, [
           el("strong", { text: `${rule.disabled ? "[OFF] " : ""}${rule.name}` }),
           el("div", { className: "ps-row" }, [
+            el("button", {
+              className: "ps-btn ps-btn-sm",
+              text: "Edit",
+              attrs: { type: "button", "data-ps-edit-regex": rule.id },
+              onClick: () => {
+                regexEdits.set(persona.id, regexDraft(rule));
+                render(callbacks.getSnapshot(), null);
+                drawerHandle.root.querySelector(".ps-rx-editor")?.scrollIntoView?.({ block: "nearest" });
+              }
+            }),
             el("button", {
               className: rule.disabled ? "ps-btn ps-btn-sm" : "ps-btn ps-btn-sm ps-btn-primary",
               text: rule.disabled ? "Enable" : "Disable",
@@ -5431,12 +5835,11 @@ function createStudioPanel(ctx, callbacks) {
         })
       ]));
     }
-    return section;
   }
   function renderStyleTab(snapshot, persona, data) {
     clearPreviewSignature();
-    const cfg = data.messageStyle;
-    const currentMode = cfg.styleMode === "box_studio" ? "box_studio" : "custom_css";
+    const cfg = { ...data.messageStyle, ...styleDrafts.get(persona.id) };
+    let currentMode = cfg.styleMode;
     const section = el("div", { className: "ps-col", attrs: { "data-ps-tab-content": "style" } });
     section.appendChild(el("div", { className: snapshot.store.globalStyleKillSwitch ? "ps-banner-danger" : "ps-card" }, [
       el("div", { className: "ps-header" }, [
@@ -5456,14 +5859,8 @@ function createStudioPanel(ctx, callbacks) {
         })
       ])
     ]));
-    const enabledCheckbox = el("input", {
-      attrs: { type: "checkbox", "data-ps-style-enabled": "true" }
-    });
-    enabledCheckbox.checked = cfg.enabled;
-    const importantCheckbox = el("input", {
-      attrs: { type: "checkbox", "data-ps-style-important": "true" }
-    });
-    importantCheckbox.checked = cfg.forceImportant;
+    let enabled = cfg.enabled;
+    let forceImportant = cfg.forceImportant;
     const posSelect = el("select", { className: "ps-select", attrs: { "data-ps-sig-position": "true" } }, [
       el("option", { text: "Message Footer (Classic Forum Signature)", attrs: { value: "message_footer" } }),
       el("option", { text: "After Message Body", attrs: { value: "message_body_after" } }),
@@ -5487,46 +5884,58 @@ function createStudioPanel(ctx, callbacks) {
       }
     });
     sigTextarea.value = cfg.signatureHtml;
+    const readForm = () => ({
+      enabled,
+      forceImportant,
+      styleMode: currentMode,
+      css: cssTextarea.value,
+      signatureHtml: sigTextarea.value,
+      signaturePosition: posSelect.value
+    });
+    const unsaved = el("span", { className: "ps-subtitle", text: "Unsaved changes", attrs: { role: "status" } });
+    const capture = () => {
+      const draft = readForm();
+      const submitted = pendingStyleSaves.get(persona.id)?.form;
+      for (const key of Object.keys(draft)) {
+        if (draft[key] === data.messageStyle[key] && (!submitted || draft[key] === submitted[key])) {
+          delete draft[key];
+        }
+      }
+      unsaved.hidden = Object.keys(draft).length === 0;
+      if (unsaved.hidden)
+        styleDrafts.delete(persona.id);
+      else
+        styleDrafts.set(persona.id, draft);
+    };
+    captureStyleDraft = capture;
+    section.addEventListener("input", capture);
+    section.addEventListener("change", capture);
+    capture();
+    const switchMode = (mode) => {
+      if (currentMode === mode)
+        return;
+      currentMode = mode;
+      render(callbacks.getSnapshot(), lastNotice);
+    };
+    const saveStyle = (overrides = {}) => {
+      const form = readForm();
+      const id = `${Date.now()}-${++saveSequence}`;
+      pendingStyleSaves.set(persona.id, { id, form });
+      callbacks.send({
+        type: "ps:style:update",
+        personaId: persona.id,
+        styleSaveId: id,
+        patch: { ...form, ...overrides }
+      });
+    };
     const launchBoxStudio = () => {
       activeBoxModal?.close();
       activeBoxModal = openBoxStudioModal(ctx, {
         persona,
-        styleConfig: {
-          ...cfg,
-          forceImportant: importantCheckbox.checked,
-          signatureHtml: sigTextarea.value,
-          signaturePosition: posSelect.value
-        },
+        styleConfig: { ...cfg, ...readForm() },
         activeExpressionLabel: data.expressions[0]?.label ?? null,
-        onSave: (boxBuilder) => {
-          callbacks.send({
-            type: "ps:style:update",
-            personaId: persona.id,
-            patch: {
-              enabled: true,
-              forceImportant: importantCheckbox.checked,
-              styleMode: "box_studio",
-              boxBuilder,
-              signatureHtml: sigTextarea.value,
-              signaturePosition: posSelect.value
-            }
-          });
-        },
-        onConvertToCss: (boxBuilder, compiledCss) => {
-          callbacks.send({
-            type: "ps:style:update",
-            personaId: persona.id,
-            patch: {
-              enabled: true,
-              forceImportant: importantCheckbox.checked,
-              styleMode: "custom_css",
-              css: compiledCss,
-              boxBuilder,
-              signatureHtml: sigTextarea.value,
-              signaturePosition: posSelect.value
-            }
-          });
-        },
+        onSave: (boxBuilder) => saveStyle({ enabled: true, styleMode: "box_studio", boxBuilder }),
+        onConvertToCss: (boxBuilder, css) => saveStyle({ enabled: true, styleMode: "custom_css", css, boxBuilder }),
         onClosed: () => {
           activeBoxModal = null;
         }
@@ -5536,28 +5945,12 @@ function createStudioPanel(ctx, callbacks) {
       el("button", {
         className: currentMode === "box_studio" ? "ps-mode-btn ps-active" : "ps-mode-btn",
         attrs: { type: "button", "data-ps-style-mode": "box_studio" },
-        onClick: () => {
-          if (currentMode === "box_studio")
-            return;
-          callbacks.send({
-            type: "ps:style:update",
-            personaId: persona.id,
-            patch: { styleMode: "box_studio" }
-          });
-        }
+        onClick: () => switchMode("box_studio")
       }, [svgIcon(BOX_STUDIO_ICON_SVG), "Build Your Own Box"]),
       el("button", {
         className: currentMode === "custom_css" ? "ps-mode-btn ps-active" : "ps-mode-btn",
         attrs: { type: "button", "data-ps-style-mode": "custom_css" },
-        onClick: () => {
-          if (currentMode === "custom_css")
-            return;
-          callbacks.send({
-            type: "ps:style:update",
-            personaId: persona.id,
-            patch: { styleMode: "custom_css" }
-          });
-        }
+        onClick: () => switchMode("custom_css")
       }, [svgIcon(STYLE_ICON_SVG), "Custom CSS Override"])
     ]);
     const boxMeta = cfg.boxBuilder;
@@ -5600,25 +5993,20 @@ function createStudioPanel(ctx, callbacks) {
           className: "ps-btn ps-btn-sm",
           text: "Copy to Custom CSS",
           attrs: { type: "button", "data-ps-style-edit-compiled": "true" },
-          onClick: () => {
-            callbacks.send({
-              type: "ps:style:update",
-              personaId: persona.id,
-              patch: {
-                enabled: enabledCheckbox.checked,
-                forceImportant: importantCheckbox.checked,
-                styleMode: "custom_css",
-                css: compileBoxBuilderCss(cfg.boxBuilder)
-              }
-            });
-          }
+          onClick: () => saveStyle({ styleMode: "custom_css", css: compileBoxBuilderCss(cfg.boxBuilder) })
         })
       ])
     ]);
     const editorChildren = [
-      el("div", { className: "ps-row" }, [
-        el("label", { className: "ps-row" }, [enabledCheckbox, "Enable Custom User-Message Style"]),
-        el("label", { className: "ps-row" }, [importantCheckbox, "Override Lumithemes (!important)"])
+      el("div", { className: "ps-setting-pair" }, [
+        togglePills("Custom message style", "style-enabled", enabled, (value) => {
+          enabled = value;
+          capture();
+        }),
+        togglePills("Override Lumithemes (!important)", "style-important", forceImportant, (value) => {
+          forceImportant = value;
+          capture();
+        })
       ]),
       modeSwitch
     ];
@@ -5644,21 +6032,9 @@ function createStudioPanel(ctx, callbacks) {
         className: "ps-btn ps-btn-primary",
         text: "Save Style & Signature",
         attrs: { type: "button", "data-ps-save-style": "true" },
-        onClick: () => {
-          callbacks.send({
-            type: "ps:style:update",
-            personaId: persona.id,
-            patch: {
-              enabled: enabledCheckbox.checked,
-              forceImportant: importantCheckbox.checked,
-              styleMode: currentMode,
-              ...currentMode === "custom_css" ? { css: cssTextarea.value } : {},
-              signatureHtml: sigTextarea.value,
-              signaturePosition: posSelect.value
-            }
-          });
-        }
-      })
+        onClick: () => saveStyle()
+      }),
+      unsaved
     ]));
     section.appendChild(el("div", { className: "ps-card" }, editorChildren));
     const effectiveRawCss = resolveEffectivePersonaRawCss(cfg);
@@ -5731,9 +6107,34 @@ function createStudioPanel(ctx, callbacks) {
     ]));
     return section;
   }
-  function render(snapshot, statusNotice) {
+  function render(snapshot, statusNotice, save) {
+    destroyEditor?.();
+    destroyEditor = null;
+    captureStyleDraft?.();
+    captureStyleDraft = null;
+    let savedPersonaId;
+    if (save) {
+      for (const [personaId, pending] of pendingStyleSaves) {
+        if (pending.id !== save.id)
+          continue;
+        pendingStyleSaves.delete(personaId);
+        if (!save.ok)
+          break;
+        savedPersonaId = personaId;
+        const draft = styleDrafts.get(personaId);
+        if (!draft)
+          break;
+        for (const key of Object.keys(draft)) {
+          if (draft[key] === pending.form[key])
+            delete draft[key];
+        }
+        if (!Object.keys(draft).length)
+          styleDrafts.delete(personaId);
+        break;
+      }
+    }
     if (statusNotice !== undefined)
-      lastNotice = statusNotice;
+      lastNotice = save?.ok ? null : statusNotice;
     clearPreviewSignature();
     const root = drawerHandle.root;
     root.innerHTML = "";
@@ -5764,7 +6165,11 @@ function createStudioPanel(ctx, callbacks) {
       ]),
       snapshot.personas.length > 0 ? personaSelect : null
     ]));
-    if (lastNotice) {
+    if (savedPersonaId && savedPersonaId === persona?.id && statusNotice && !styleDrafts.has(savedPersonaId)) {
+      const receipt = el("div", { className: "ps-badge", text: statusNotice });
+      container.appendChild(receipt);
+      container.addEventListener("input", () => receipt.remove(), { once: true });
+    } else if (lastNotice) {
       container.appendChild(el("div", { className: "ps-badge", text: lastNotice }));
     }
     const personasPermBanner = buildPermissionBanner(snapshot, "personas", "Persona Studio");
@@ -5794,6 +6199,7 @@ function createStudioPanel(ctx, callbacks) {
     }, [svgIcon(t.iconSvg)])));
     container.appendChild(tabBar);
     const pData = snapshot.store.personas[persona.id] ?? createEmptyPersonaData();
+    root.appendChild(container);
     switch (activeTab) {
       case "gallery":
         container.appendChild(renderGalleryTab(snapshot, persona, pData));
@@ -5808,13 +6214,12 @@ function createStudioPanel(ctx, callbacks) {
         container.appendChild(renderFoldersTab(snapshot, persona, pData));
         break;
       case "regexes":
-        container.appendChild(renderRegexesTab(snapshot, persona, pData));
+        renderRegexesTab(snapshot, persona, pData, container);
         break;
       case "style":
         container.appendChild(renderStyleTab(snapshot, persona, pData));
         break;
     }
-    root.appendChild(container);
     for (const [eRoot, pId] of [...editorRoots]) {
       renderPersonaEditorIcons(eRoot, pId);
     }
@@ -5826,6 +6231,12 @@ function createStudioPanel(ctx, callbacks) {
     render(callbacks.getSnapshot(), lastNotice);
   }
   function destroy() {
+    destroyEditor?.();
+    regexDrafts.clear();
+    regexEdits.clear();
+    captureStyleDraft = null;
+    styleDrafts.clear();
+    pendingStyleSaves.clear();
     activeBoxModal?.close();
     activeBoxModal = null;
     clearPreviewSignature();
@@ -5837,6 +6248,7 @@ function createStudioPanel(ctx, callbacks) {
   }
   return {
     render,
+    regexSaved: finishRegexEdit,
     focusPersonaTab,
     destroy
   };
@@ -5845,7 +6257,6 @@ function createStudioPanel(ctx, callbacks) {
 // src/frontend.ts
 function setup(ctx) {
   let latestSnapshot = null;
-  let lastNotice = null;
   const modelsByConnection = new Map;
   const disposers = [];
   const removeBaseStyle = ctx.dom.addStyle(PERSONA_STUDIO_CSS);
@@ -5879,13 +6290,10 @@ function setup(ctx) {
       chatIntegration.openGalleryAndAvatarModal(personaId);
     }
   });
-  const applySnapshot = (snapshot, notice) => {
+  const applySnapshot = (snapshot, notice, styleSaveId) => {
     latestSnapshot = snapshot;
-    if (notice !== undefined) {
-      lastNotice = notice;
-    }
     chatIntegration.syncFromSnapshot(snapshot);
-    studioPanel?.render(snapshot, lastNotice);
+    studioPanel?.render(snapshot, notice, styleSaveId ? { id: styleSaveId, ok: true } : undefined);
     addonFoldersEnhancer.syncFromSnapshot(snapshot);
   };
   disposers.push(ctx.onBackendMessage((raw) => {
@@ -5893,24 +6301,24 @@ function setup(ctx) {
       return;
     switch (raw.type) {
       case "ps:snapshot":
-        applySnapshot(raw.snapshot, raw.notice);
+        if (raw.regexSavedFor)
+          studioPanel?.regexSaved(raw.regexSavedFor);
+        applySnapshot(raw.snapshot, raw.notice, raw.styleSaveId);
         break;
       case "ps:models":
         modelsByConnection.set(raw.connectionId, raw.models);
         if (latestSnapshot) {
-          studioPanel?.render(latestSnapshot, lastNotice);
+          studioPanel?.render(latestSnapshot);
         }
         break;
       case "ps:toast":
-        lastNotice = raw.message;
         if (latestSnapshot) {
-          studioPanel?.render(latestSnapshot, lastNotice);
+          studioPanel?.render(latestSnapshot, raw.message);
         }
         break;
       case "ps:error":
-        lastNotice = `Error (${raw.action}): ${raw.message}`;
         if (latestSnapshot) {
-          studioPanel?.render(latestSnapshot, lastNotice);
+          studioPanel?.render(latestSnapshot, `Error (${raw.action}): ${raw.message}`, raw.styleSaveId ? { id: raw.styleSaveId, ok: false } : undefined);
         }
         break;
     }

@@ -134,6 +134,18 @@ describe("Persona Studio Backend — all 6 features, permissions & multi-user is
     expect(snap.store.personas["p-aria"].defaultAltAvatarId).toBe(altAvatars[0].id);
     expect(await bench.resolveMacro("persona_avatar_label")).toBe("");
 
+    // Clearing an override leaves pins in other chats untouched.
+    for (const [chatId, avatarId] of [["chat-2", null], ["chat-1", "inherit"]] as const) {
+      await bench.deliverFrontendMessage(
+        { type: "ps:avatar:set_chat_active", chatId, personaId: "p-aria", avatarId },
+        "user-alice", "sess-1",
+      );
+    }
+    snap = getLatestSnapshot(bench.sentToFrontend, "user-alice");
+    expect(Object.hasOwn(snap.store.chats["chat-1"].activeAltAvatarByPersona, "p-aria")).toBe(false);
+    expect(snap.store.chats["chat-2"].activeAltAvatarByPersona["p-aria"]).toBeNull();
+    expect(await bench.resolveMacro("persona_avatar_label")).toBe("Cafe Look");
+
     // Promote gallery item to expression
     await bench.deliverFrontendMessage(
       {

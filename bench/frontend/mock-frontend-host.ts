@@ -825,6 +825,7 @@ export function createSpindleFrontendBench(options: SpindleFrontendBenchOptions)
       const input = doc.createElement("input");
       input.type = "text";
       input.value = opts?.value ?? "";
+      input.addEventListener("input", () => opts?.onChange?.(input.value));
       if (opts?.placeholder) input.placeholder = opts.placeholder;
       resolveComponentTarget(target).appendChild(input);
       return {
@@ -843,6 +844,9 @@ export function createSpindleFrontendBench(options: SpindleFrontendBenchOptions)
       assertActive();
       const ta = doc.createElement("textarea");
       ta.value = opts?.value ?? "";
+      ta.rows = opts?.rows ?? 4;
+      ta.placeholder = opts?.placeholder ?? "";
+      ta.addEventListener("input", () => opts?.onChange?.(ta.value));
       resolveComponentTarget(target).appendChild(ta);
       return {
         componentId: crypto.randomUUID(),
@@ -896,7 +900,10 @@ export function createSpindleFrontendBench(options: SpindleFrontendBenchOptions)
       const input = doc.createElement("input");
       input.type = "checkbox";
       input.checked = opts?.checked ?? false;
-      resolveComponentTarget(target).appendChild(input);
+      input.addEventListener("change", () => opts?.onChange?.(input.checked));
+      const label = doc.createElement("label");
+      label.append(input, opts?.label ?? "");
+      resolveComponentTarget(target).appendChild(label);
       return {
         componentId: crypto.randomUUID(),
         element: input as unknown as HTMLElement,
@@ -904,7 +911,7 @@ export function createSpindleFrontendBench(options: SpindleFrontendBenchOptions)
         update: (next: { checked?: boolean }) => {
           if (next.checked !== undefined) input.checked = next.checked;
         },
-        destroy: () => input.remove(),
+        destroy: () => label.remove(),
       } as unknown as ReturnType<SpindleComponentsHelper["mountCheckbox"]>;
     },
     mountSwitch(target, opts) {
@@ -951,14 +958,27 @@ export function createSpindleFrontendBench(options: SpindleFrontendBenchOptions)
         destroy: () => el.remove(),
       } as unknown as ReturnType<SpindleComponentsHelper["mountModelCombobox"]>;
     },
-    mountFolderDropdown(target) {
+    mountFolderDropdown(target, opts) {
       assertActive();
-      const el = doc.createElement("div");
+      const el = doc.createElement("select");
+      const fill = (folders: string[], value: string) => {
+        el.replaceChildren();
+        for (const name of ["", ...folders]) {
+          const option = doc.createElement("option");
+          option.value = name;
+          option.textContent = name || "No folder";
+          el.appendChild(option);
+        }
+        el.value = value;
+      };
+      fill(opts.folders ?? [], opts.value ?? "");
+      el.addEventListener("change", () => opts.onChange?.(el.value));
       resolveComponentTarget(target).appendChild(el);
       return {
         componentId: crypto.randomUUID(),
         element: el as unknown as HTMLElement,
-        update: () => {},
+        getValue: () => el.value,
+        update: (next: { folders?: string[]; value?: string }) => fill(next.folders ?? opts.folders ?? [], next.value ?? el.value),
         destroy: () => el.remove(),
       } as unknown as ReturnType<SpindleComponentsHelper["mountFolderDropdown"]>;
     },

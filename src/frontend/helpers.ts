@@ -1,5 +1,5 @@
 import type { SpindleFrontendContext } from "lumiverse-spindle-types";
-import type { PersonaStudioSnapshot } from "../shared/types";
+import type { FrontendToBackendMessage, PersonaStudioSnapshot } from "../shared/types";
 
 export interface HostDomDecoratorMeta {
   mount: string;
@@ -88,6 +88,75 @@ export function el<K extends keyof HTMLElementTagNameMap>(
     }
   }
   return node;
+}
+
+/** A theme-aware single choice group like Lumiverse's response preferences. */
+export function pillGroup<T extends string>(
+  label: string,
+  key: string,
+  options: readonly (readonly [T, string])[],
+  initial: T,
+  onChange: (value: T) => void,
+): HTMLElement {
+  const row = el("div", { className: "ps-row", attrs: { role: "group", "aria-label": label } });
+  for (const [value, text] of options) {
+    const button = el("button", {
+      className: "ps-choice",
+      text,
+      attrs: { type: "button", [`data-ps-${key}`]: value, "aria-pressed": String(value === initial) },
+      onClick: () => {
+        if (button.getAttribute("aria-pressed") === "true") return;
+        for (const sibling of row.children) sibling.setAttribute("aria-pressed", String(sibling === button));
+        onChange(value);
+      },
+    });
+    row.appendChild(button);
+  }
+  return el("div", { className: "ps-choice-field" }, [
+    el("span", { className: "ps-choice-title", text: label }), row,
+  ]);
+}
+
+export function togglePills(label: string, key: string, checked: boolean, change: (checked: boolean) => void) {
+  return pillGroup(label, key, [["off", "Off"], ["on", "On"]], checked ? "on" : "off", v => change(v === "on"));
+}
+
+export function liveExpressionButton(
+  chatId: string, personaId: string, label: string, active: boolean,
+  send: (msg: FrontendToBackendMessage) => void,
+) {
+  return el("button", {
+    className: "ps-btn ps-btn-sm",
+    text: active ? "Clear current" : "Use now",
+    attrs: { type: "button", "data-ps-live-expr": label, "aria-pressed": String(active) },
+    onClick: () => send({ type: "ps:expr:set_active", chatId, personaId, label: active ? null : label }),
+  });
+}
+
+export function avatarInheritanceControl(
+  snapshot: PersonaStudioSnapshot,
+  personaId: string,
+  chatId: string | null,
+  send: (msg: FrontendToBackendMessage) => void,
+): HTMLElement | null {
+  if (!chatId) return null;
+  const overrides = snapshot.store.chats[chatId]?.activeAltAvatarByPersona;
+  // A null override pins the base avatar, even when the persona default changes.
+  const pinned = overrides && Object.hasOwn(overrides, personaId);
+  const data = snapshot.store.personas[personaId];
+  const label = data?.altAvatars.find((a) => a.id === data.defaultAltAvatarId)?.label ?? "Base Avatar";
+  return el("div", { className: "ps-row" }, [
+    el("span", {
+      className: "ps-subtitle",
+      text: pinned ? "This chat has its own avatar." : `Using persona default · ${label}`,
+    }),
+    pinned && el("button", {
+      className: "ps-btn ps-btn-sm",
+      text: "Use persona default",
+      attrs: { type: "button", title: `Follow persona default (${label})`, "data-ps-inherit-avatar": "true" },
+      onClick: () => send({ type: "ps:avatar:set_chat_active", chatId, personaId, avatarId: "inherit" }),
+    }),
+  ]);
 }
 
 /**

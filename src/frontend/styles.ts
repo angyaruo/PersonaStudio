@@ -121,6 +121,35 @@ export const PERSONA_STUDIO_CSS = `
   gap: 6px;
 }
 
+.ps-choice-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ps-choice-title {
+  color: var(--lumiverse-text-dim, inherit);
+  font-size: calc(10px * var(--lumiverse-font-scale, 1));
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.ps-choice {
+  appearance: none;
+  font: inherit;
+  font-size: calc(12px * var(--lumiverse-font-scale, 1));
+  color: var(--lumiverse-text, inherit);
+  border: 1px solid var(--lumiverse-border, #8886);
+  background: var(--lumiverse-fill-subtle, transparent);
+  border-radius: 999px;
+  padding: 4px 12px;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.ps-choice:hover, .ps-choice[aria-pressed="true"] {
+  color: var(--lumiverse-primary, #9183f6);
+  border-color: currentColor;
+  background: var(--lumiverse-primary-010, color-mix(in srgb, currentColor 10%, transparent));
+}
+.ps-choice[aria-pressed="true"] { font-weight: 600; }
+.ps-choice:focus-visible, .ps-rx-token:focus-visible { outline: 2px solid var(--lumiverse-primary, #9183f6); outline-offset: 2px; }
+.ps-setting-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 12px; }
+
 /* Sleek icon-led studio drawer tab bar */
 .ps-tabs {
   display: grid;
@@ -200,7 +229,7 @@ export const PERSONA_STUDIO_CSS = `
 .ps-btn-danger {
   background: rgba(235, 77, 92, 0.14);
   border-color: rgba(235, 77, 92, 0.4);
-  color: #ff9ba4;
+  color: var(--lumiverse-danger, var(--lumiverse-error, var(--lumiverse-text, #ff9ba4)));
 }
 
 .ps-btn-sm {
@@ -237,6 +266,48 @@ export const PERSONA_STUDIO_CSS = `
   flex-direction: column;
   gap: 8px;
 }
+
+.ps-rx-editor { gap: 12px; padding: 14px; min-width: 0; }
+.ps-rx-header strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-rx-badge {
+  padding: 2px 7px;
+  color: var(--lumiverse-info, #67a4dd);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  font-size: 11px;
+  border-radius: 4px;
+}
+.ps-rx-badge[data-target="response"] { color: var(--lumiverse-success, #42ad97); }
+.ps-rx-badge[data-target="prompt"] { color: var(--lumiverse-warning, #d99942); }
+.ps-rx-field { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ps-rx-field :is(textarea, input:not([type="checkbox"]), select) { width: 100%; min-width: 0; box-sizing: border-box; }
+.ps-rx-field textarea { font-family: var(--lumiverse-mono, monospace); min-height: 54px; resize: vertical; }
+.ps-rx-label { color: var(--lumiverse-text-dim, inherit); font-size: calc(11px * var(--lumiverse-font-scale, 1)); font-weight: 500; }
+.ps-rx-label span { margin-left: 6px; opacity: .75; font-size: .93em; font-weight: 400; }
+.ps-rx-tokens { gap: 4px; }
+.ps-rx-editor [data-ps-rx="choices"] { grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr)); }
+.ps-rx-token {
+  border: 1px solid var(--lumiverse-border, #8886);
+  border-radius: 4px;
+  background: var(--lumiverse-bg, transparent);
+  color: var(--lumiverse-text-dim, inherit);
+  padding: 3px 5px;
+  font: calc(10px * var(--lumiverse-font-scale, 1)) var(--lumiverse-mono, monospace);
+  cursor: pointer;
+}
+.ps-rx-tag { color: var(--lumiverse-info, var(--lumiverse-primary, #9988ff)); }
+.ps-rx-tag:nth-child(5) { margin-left: 5px; }
+.ps-rx-token:hover { border-color: currentColor; color: var(--lumiverse-primary, #9988ff); }
+.ps-rx-flags { display: flex; flex-wrap: wrap; max-width: 185px; gap: 7px 4px; }
+.ps-rx-flags > div { flex: 0 0 calc(25% - 3px); }
+.ps-rx-checks { gap: 8px 10px; }
+.ps-rx-more > summary { cursor: pointer; color: var(--lumiverse-primary, #9988ff); font-size: 12px; text-align: right; }
+.ps-rx-more > div { margin-top: 10px; }
+.ps-rx-editor [role="alert"] { color: var(--lumiverse-danger, #e56565); overflow-wrap: anywhere; }
+.ps-rx-editor [role="alert"]:empty { display: none; }
+.ps-rx-actions { justify-content: flex-end; }
+.ps-rx-library { flex: 1 1 150px; min-width: 0; max-width: 100%; }
+[data-ps-regex-rule] { overflow-wrap: anywhere; }
 
 .ps-grid {
   display: grid;
@@ -710,7 +781,7 @@ export const PERSONA_STUDIO_CSS = `
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--lumiverse-text-muted, #aeb4c7);
+  color: var(--lumiverse-text-muted, var(--lumiverse-text-dim, #aeb4c7));
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -925,7 +996,7 @@ export const PERSONA_STUDIO_CSS = `
 }
 
 .ps-empty {
-  color: var(--lumiverse-text-muted, #9aa0b4);
+  color: var(--lumiverse-text-muted, var(--lumiverse-text-dim, #9aa0b4));
   font-size: 12px;
   text-align: center;
   padding: 12px;

@@ -11,24 +11,29 @@ A Lumiverse **Spindle** quality-of-life extension that gives **Personas** the fu
 
 2. **Direct Alternate Avatars for Personas**
    - Upload and switch alternate profile pictures directly in-chat (per-chat override, persona-wide default, or revert to Base Avatar) without having to create a persona add-on.
+   - Select **Use persona default** in the in-chat picker or Alt Avatars tab to clear a chat override and follow future default changes. Choosing **Use in Chat** on the base avatar pins it to that chat.
    - Swaps user message avatars cleanly (supporting Lumiverse's CSS-Module hashed classes and blurred background avatars while never touching character messages or inline markdown images).
 
 3. **Persona Expressions (Manual Picker + Sidecar + Council + Sprite Portrait)**
    - Dedicated expression sprite gallery per persona with multi-file batch upload (automatically inferring labels from filenames like `01_Happy.png` → `happy`).
    - **Composer picker** (`chat_input_tools_left` + Extras popover action) lets you choose which expression your next user message will be sent with (stamped into `extra.persona_studio` via `registerMessageContentProcessor`).
    - **Sidecar LLM Auto-Detection** (`spindle.generate.quiet` with connection & model selection) and **Council Auto-Selection** (Council-eligible `persona_studio_set_expression` tool).
-   - **Dual Display Modes:** Stamp expressions onto sent user message avatars AND/OR show a toggleable draggable Floating Persona Sprite Portrait (`ui_panels`, gracefully degrading if not granted).
+   - **Use expressions as avatar** offers **Off** (base or alternate avatar), **Per message** (the expression saved when sending), and **Live** (the current expression on all of this persona's messages in this chat). Pick **Use now** in Live mode to change the avatar immediately, or queue a sprite for your next message. Stored avatars and historical stamps stay intact.
+   - **Floating portrait** works independently and uses the optional `ui_panels` permission.
    - Free-tier prompt macros: `{{persona_expression}}` and `{{persona_avatar_label}}`.
 
 4. **Folders / Categories for Persona Add-ons**
    - Organize both per-persona local add-ons (`persona.metadata.addons`) and attached global add-ons (`spindle.global_addons`) into color-coded collapsible folders with search filtering, Uncategorized fallback, and one-click bulk **Enable All / Disable All** per folder.
 
 5. **Dedicated Regexes Attached to Personas**
+   - The editor follows Lumiverse's script layout using Spindle's native inputs, folder dropdown, switch and checkboxes. Use the replacement chips at the cursor, choose flags and placements, then **Save script**. **All options** includes targets, depth limits, macro substitution, run on edit, trim strings and description. Existing scripts support editing in place.
+   - New scripts start with AI output, Response and `gi`. With no custom folder selected, synced scripts stay in the managed persona folder.
    - Author persona-specific regexes or import copies from your existing regex library (read-only copy; never modifies user-owned regex scripts).
    - Automatically syncs extension-owned `scope: "chat"` scripts whenever you switch personas (`PERSONA_CHANGED`, `SETTINGS_UPDATED`), switch chats (`CHAT_SWITCHED`), or edit rules, and cleans up stale scripts when switching away — requiring only `"regex_scripts"` (never `"regex_scripts_unrestricted"`).
 
 6. **Custom CSS, Build Your Own Box (Box Studio) & HTML Forum Signatures (User Messages Only)**
    - Completely optional per-persona toggle + global **Emergency Kill-Switch**.
+   - Switch between Box Studio and Custom CSS without losing drafts. Edits stay in memory per persona until you save or reload the extension. **Save Style & Signature** saves both the selected mode and any hidden CSS edits. **Copy to Custom CSS** replaces the CSS with the generated design.
    - Choose between raw **Custom CSS Override** or the visual **Box Studio** builder with **10 pre-built message body themes** (*Sweet Candy*, *Gothic Velvet*, *Cherry Pop*, *Starlit Velvet*, *Neon Terminal*, *Parchment Letter*, *Y2K Pixel*, *Royal Crest*, *Frosted Crystal*, *Clean Accent*), custom body/text/dialogue/narration colors & emphasis, per-corner radius ratios, 8 frame styles, 15 vector decorative icons (candy, skulls, cherries, hearts, sparkles, crowns, moons, butterflies, etc.), avatar position/shape/rings, live preview, and one-click **Copy to Custom CSS**.
    - All styles (Box Studio and Custom CSS) are sanitized and scoped strictly to `[data-message-id][data-part="user"][data-persona-studio-persona="<personaId>"]` with an optional `!important` override to beat global CSS / Lumithemes without bleeding into character messages or Lumiverse UI.
    - Custom HTML "forum signatures" (`message_footer`, `message_body_after`, or `message_body_before`) support HTML-escaped placeholders (`{{persona_name}}`, `{{persona_title}}`, `{{expression}}`, `{{timestamp}}`), DOMPurify sanitization via `ctx.dom.inject()`, and live preview inside Persona Studio and Box Studio.
