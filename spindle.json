@@ -1,11 +1,11 @@
 {
-  "version": "1.4.2",
+  "version": "1.5.0",
   "name": "Persona Studio",
   "identifier": "persona_studio",
   "author": "angyaruo",
   "github": "https://github.com/angyaruo/PersonaStudio",
   "homepage": "https://github.com/angyaruo/PersonaStudio",
-  "description": "Gives personas the full character-card treatment: dedicated image galleries, direct in-chat alternate avatars, persona expressions (manual input picker + sidecar/council auto-detect + portrait sprite), add-on folders, persona-attached regexes, and scoped user-message custom CSS & HTML signatures.",
+  "description": "Gives personas the full character-card treatment: dedicated image galleries, direct in-chat alternate avatars, persona expressions (manual input picker + sidecar/council auto-detect + portrait sprite), add-on folders, persona-attached regexes, scoped user-message custom CSS/Box Studio & HTML signatures, and JSON export/import with Character Card conversion.",
   "permissions": [
     "personas",
     "images",

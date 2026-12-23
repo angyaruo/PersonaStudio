@@ -21,11 +21,20 @@ import {
 } from "./backend/regex-sync";
 import { PerUserStoreManager } from "./backend/store";
 import { receiveImagePart } from "./backend/image-transfer";
+import {
+  buildPersonaExportPayload,
+  exportPersonaToCharacterLibrary,
+  importPersonaFromCharacterLibrary,
+  importPersonaJsonText,
+  listCharactersForImport,
+  receiveJsonImportPart,
+} from "./backend/persona-portability";
 import { sanitizeUserCss } from "./shared/css-scoper";
 import { inferLabelFromFilename, normalizeExpressionLabel } from "./shared/expression-matcher";
 import {
   COUNCIL_EXPRESSION_TOOL_NAME,
   GLOBAL_ADDONS_BUCKET_ID,
+  JSON_TRANSFER_PART_CHARS,
   getOrCreateChatState,
   getOrCreatePersonaData,
   isFrontendMessage,
@@ -823,6 +832,130 @@ async function handleFrontendMessage(
           explicitChatId: msg.activeChatId,
           syncRegex: msg.type === "ps:init",
         });
+        return;
+      }
+
+      // -------------------- 0. EXPORT / IMPORT & CHARACTER CARDS --------------------
+      case "ps:export:persona": {
+        const store = await storeManager.read(userId);
+        const result = await buildPersonaExportPayload(
+          spindle,
+          userId,
+          store,
+          msg.personaId,
+          msg.options,
+        );
+        const exportId = `exp_${crypto.randomUUID().slice(0, 12)}`;
+        const totalParts = Math.max(1, Math.ceil(result.json.length / JSON_TRANSFER_PART_CHARS));
+        const byteLength = new TextEncoder().encode(result.json).byteLength;
+        sendToUser(
+          userId,
+          {
+            type: "ps:export:start",
+            exportId,
+            filename: result.filename,
+            mimeType: result.mimeType,
+            totalParts,
+            byteLength,
+            summary: result.summary,
+          },
+          frontendSessionId,
+        );
+        for (let i = 0; i < totalParts; i += 1) {
+          const start = i * JSON_TRANSFER_PART_CHARS;
+          const chunk = result.json.slice(start, start + JSON_TRANSFER_PART_CHARS);
+          sendToUser(
+            userId,
+            {
+              type: "ps:export:part",
+              exportId,
+              index: i,
+              last: i === totalParts - 1,
+              data: chunk,
+            },
+            frontendSessionId,
+          );
+        }
+        return;
+      }
+
+      case "ps:export:to_character": {
+        const store = await storeManager.read(userId);
+        const result = await exportPersonaToCharacterLibrary(
+          spindle,
+          userId,
+          store,
+          msg.personaId,
+          {
+            includeAddonsInDescription: msg.includeAddonsInDescription,
+            includeAvatar: msg.includeAvatar,
+          },
+        );
+        sendToUser(
+          userId,
+          { type: "ps:toast", level: "success", message: result.summary },
+          frontendSessionId,
+        );
+        await pushSnapshotToUser(userId, { notice: result.summary });
+        return;
+      }
+
+      case "ps:import:part": {
+        let error: string | undefined;
+        let createdPersonaId: string | undefined;
+        let summary: string | undefined;
+        try {
+          const fullJson = receiveJsonImportPart(userId, frontendSessionId, msg);
+          if (fullJson !== null) {
+            const res = await importPersonaJsonText(spindle, storeManager, userId, fullJson, {
+              cardFieldMode: msg.cardFieldMode,
+              importImages: msg.importImages,
+              importStudioData: msg.importStudioData,
+              switchToImported: msg.switchToImported,
+            });
+            createdPersonaId = res.createdPersonaIds[res.createdPersonaIds.length - 1];
+            summary = res.summary;
+          }
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        }
+        sendToUser(
+          userId,
+          {
+            type: "ps:import:ack",
+            transferId: msg.transferId,
+            index: msg.index,
+            ...(error ? { error } : {}),
+            ...(createdPersonaId ? { createdPersonaId } : {}),
+            ...(summary ? { summary } : {}),
+          },
+          frontendSessionId,
+        );
+        if (!error && summary) {
+          await pushSnapshotToUser(userId, { syncRegex: true, notice: summary });
+        }
+        return;
+      }
+
+      case "ps:import:list_characters": {
+        const characters = await listCharactersForImport(spindle, userId);
+        sendToUser(userId, { type: "ps:characters", characters }, frontendSessionId);
+        return;
+      }
+
+      case "ps:import:from_character": {
+        const res = await importPersonaFromCharacterLibrary(
+          spindle,
+          storeManager,
+          userId,
+          msg.characterId,
+          {
+            cardFieldMode: msg.cardFieldMode,
+            importAvatar: msg.importAvatar,
+            switchToImported: msg.switchToImported,
+          },
+        );
+        await pushSnapshotToUser(userId, { syncRegex: true, notice: res.summary });
         return;
       }
 

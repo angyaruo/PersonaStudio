@@ -59,6 +59,18 @@ export const CHECK_ICON_SVG =
 export const BOX_STUDIO_ICON_SVG =
   '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="6" y="8" width="12" height="8" rx="1.5" stroke-dasharray="2 2"/><path d="M17.5 2.5l.7 1.5 1.5.7-1.5.7-.7 1.5-.7-1.5-1.5-.7 1.5-.7.7-1.5z"/></svg>';
 
+/** Download/export persona icon sized to match Lumiverse's PersonaEditor icon-sm buttons. */
+export const EXPORT_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 17.5v1.5a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5v-1.5"/></svg>';
+
+/** Upload/import persona or character card icon sized to match Lumiverse's PersonaEditor icon-sm buttons. */
+export const IMPORT_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 17.5v1.5a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5v-1.5"/></svg>';
+
+/** Character card icon for converting between Personas and Character Cards. */
+export const CHARACTER_CARD_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="12" cy="9.5" r="2.7"/><path d="M7.8 17c1-2.2 2.4-3.3 4.2-3.3s3.2 1.1 4.2 3.3"/></svg>';
+
 /**
  * Extension UI stylesheet — strictly scoped under `.ps-*` classes so it never
  * bleeds into Lumiverse host selectors.
@@ -1083,6 +1095,77 @@ export const PERSONA_STUDIO_CSS = `
   flex-wrap: wrap;
   padding-top: 8px;
   border-top: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+}
+
+/* Export / Import buttons placed beside Duplicate & Delete in Lumiverse's native PersonaEditor */
+.ps-editor-action-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ps-editor-action-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lumiverse-text-muted, var(--lumiverse-text-dim, #aeb4c7));
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ps-editor-action-btn:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.08));
+  color: var(--lumiverse-text, #f0f2f8);
+}
+
+.ps-editor-action-btn:focus-visible {
+  outline: 2px solid var(--lumiverse-primary, #9183f6);
+  outline-offset: 1px;
+}
+
+/* Export / Import modal layout */
+.ps-port-modal {
+  gap: 10px;
+  min-width: min(460px, 84vw);
+  color: var(--lumiverse-text, #e8e9f0);
+  font-family: var(--lumiverse-font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 13px;
+}
+
+.ps-port-preview {
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  border-radius: 9px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ps-char-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.ps-char-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.03));
 }
 
 .ps-empty {

@@ -13,6 +13,7 @@ import {
   scopeCssToPersonaUserMessages,
 } from "../shared/css-scoper";
 import {
+  EXTENSION_ID,
   createEmptyPersonaData,
   imageUrlFromId,
   makeAddonAssignmentKey,
@@ -46,10 +47,12 @@ import {
   AVATAR_SWAP_ICON_SVG,
   BOX_STUDIO_ICON_SVG,
   CHEVRON_RIGHT_ICON_SVG,
+  EXPORT_ICON_SVG,
   EXPRESSION_ICON_SVG,
   FOLDER_ICON_SVG,
   FOLDER_PLUS_ICON_SVG,
   GALLERY_STACK_ICON_SVG,
+  IMPORT_ICON_SVG,
   POWER_ICON_SVG,
   REGEX_ICON_SVG,
   STUDIO_ICON_SVG,
@@ -64,6 +67,8 @@ export interface StudioPanelCallbacks {
   getModelsForConnection: (connectionId: string) => Array<{ id: string; label: string }>;
   send: (msg: FrontendToBackendMessage) => void;
   openGalleryModal: (personaId: string) => void;
+  openExportModal: (persona: PersonaSummary) => void;
+  openImportModal: () => void;
 }
 
 export interface StudioPanelController {
@@ -139,8 +144,96 @@ export function createStudioPanel(
   // so desktop mouse clicks NEVER get dropped mid-click.
   const editorRoots = new Map<HTMLElement, string>();
   const editorRenderedPersona = new WeakMap<HTMLElement, string>();
+  const editorActionMounts = new Map<
+    HTMLElement,
+    { group: HTMLElement; personaId: string; actionsEl: Element }
+  >();
+
+  function cleanupPersonaEditorActions(root: HTMLElement): void {
+    const existing = editorActionMounts.get(root);
+    if (existing) {
+      existing.group.remove();
+      editorActionMounts.delete(root);
+    }
+  }
+
+  function syncPersonaEditorActions(root: HTMLElement, personaId: string): void {
+    const editorEl = root.closest('[class*="editor" i]');
+    const actionsEl =
+      editorEl?.querySelector(':scope > [class*="actions" i]')
+      ?? editorEl?.querySelector('[class*="actions" i]')
+      ?? null;
+    if (!actionsEl) {
+      cleanupPersonaEditorActions(root);
+      return;
+    }
+
+    const existing = editorActionMounts.get(root);
+    if (
+      existing
+      && existing.actionsEl === actionsEl
+      && existing.personaId === personaId
+      && existing.group.isConnected
+    ) {
+      return;
+    }
+    cleanupPersonaEditorActions(root);
+
+    const exportBtn = el(
+      "button",
+      {
+        className: "ps-editor-action-btn",
+        attrs: {
+          type: "button",
+          title: "Export Persona / Convert to Character Card",
+          "aria-label": "Export Persona",
+          "data-ps-editor-export": personaId,
+        },
+        onClick: (ev) => {
+          ev.stopPropagation();
+          const snap = callbacks.getSnapshot();
+          const persona = snap?.personas.find((p) => p.id === personaId);
+          if (persona) callbacks.openExportModal(persona);
+        },
+      },
+      [svgIcon(EXPORT_ICON_SVG)],
+    );
+
+    const importBtn = el(
+      "button",
+      {
+        className: "ps-editor-action-btn",
+        attrs: {
+          type: "button",
+          title: "Import Persona or Character Card",
+          "aria-label": "Import Persona or Character Card",
+          "data-ps-editor-import": personaId,
+        },
+        onClick: (ev) => {
+          ev.stopPropagation();
+          callbacks.openImportModal();
+        },
+      },
+      [svgIcon(IMPORT_ICON_SVG)],
+    );
+
+    const group = el(
+      "span",
+      {
+        className: "ps-editor-action-group",
+        attrs: {
+          "data-spindle-ext": EXTENSION_ID,
+          "data-ps-editor-actions": personaId,
+        },
+      },
+      [exportBtn, importBtn],
+    );
+    actionsEl.appendChild(group);
+    editorActionMounts.set(root, { group, personaId, actionsEl });
+  }
 
   function renderPersonaEditorIcons(root: HTMLElement, personaId: string): void {
+    syncPersonaEditorActions(root, personaId);
     if (
       editorRenderedPersona.get(root) === personaId
       && root.querySelector(".ps-editor-icon-grid") !== null
@@ -239,6 +332,7 @@ export function createStudioPanel(
         editorRoots.set(root, personaId);
         renderPersonaEditorIcons(root, personaId);
         return () => {
+          cleanupPersonaEditorActions(root);
           editorRoots.delete(root);
           editorRenderedPersona.delete(root);
         };
@@ -1599,13 +1693,47 @@ export function createStudioPanel(
     );
     if (persona) personaSelect.value = persona.id;
 
+    const headerActions = el("div", { className: "ps-row" }, [
+      snapshot.personas.length > 0 ? personaSelect : null,
+      persona
+        ? el(
+            "button",
+            {
+              className: "ps-btn ps-btn-icon",
+              attrs: {
+                type: "button",
+                title: "Export Persona / Convert to Character Card",
+                "aria-label": "Export Persona",
+                "data-ps-drawer-export": persona.id,
+              },
+              onClick: () => callbacks.openExportModal(persona),
+            },
+            [svgIcon(EXPORT_ICON_SVG)],
+          )
+        : null,
+      el(
+        "button",
+        {
+          className: "ps-btn ps-btn-icon",
+          attrs: {
+            type: "button",
+            title: "Import Persona or Character Card",
+            "aria-label": "Import Persona or Character Card",
+            "data-ps-drawer-import": "true",
+          },
+          onClick: () => callbacks.openImportModal(),
+        },
+        [svgIcon(IMPORT_ICON_SVG)],
+      ),
+    ]);
+
     container.appendChild(
       el("div", { className: "ps-header" }, [
         el("h2", { className: "ps-title" }, [
           svgIcon(STUDIO_ICON_SVG),
           el("span", { text: "Persona Studio" }),
         ]),
-        snapshot.personas.length > 0 ? personaSelect : null,
+        headerActions,
       ]),
     );
 
@@ -1627,7 +1755,7 @@ export function createStudioPanel(
       container.appendChild(
         el("div", {
           className: "ps-empty",
-          text: "No personas found yet. Create a persona in Lumiverse's Personas tab first.",
+          text: "No personas found yet. Create a persona in Lumiverse's Personas tab first, or import one above.",
         }),
       );
       root.appendChild(container);
@@ -1710,6 +1838,9 @@ export function createStudioPanel(
     activeBoxModal?.close();
     activeBoxModal = null;
     clearPreviewSignature();
+    for (const root of [...editorActionMounts.keys()]) {
+      cleanupPersonaEditorActions(root);
+    }
     for (const dispose of disposers.splice(0)) {
       dispose();
     }

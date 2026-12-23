@@ -42,6 +42,12 @@ A Lumiverse **Spindle** quality-of-life extension that gives **Personas** the fu
    - All styles (Box Studio and Custom CSS) are sanitized and scoped strictly to `[data-message-id][data-part="user"][data-persona-studio-persona="<personaId>"]` with an optional `!important` override to beat global CSS / Lumithemes without bleeding into character messages or Lumiverse UI.
    - Custom HTML "forum signatures" (`message_footer`, `message_body_after`, or `message_body_before`) support HTML-escaped placeholders (`{{persona_name}}`, `{{persona_title}}`, `{{expression}}`, `{{timestamp}}`), DOMPurify sanitization via `ctx.dom.inject()`, and live preview inside Persona Studio and Box Studio.
 
+7. **Persona Export / Import & Character Card Conversion**
+   - Placed right beside the **Duplicate** and **Delete** buttons in Lumiverse's native **Personas** editor (and in the **Persona Studio** drawer header).
+   - **Export JSON** as either a **Character Card v2 + Persona Studio** file (uploadable straight into Lumiverse Characters or SillyTavern with title, pronouns, and all local + global add-ons neatly formatted inside `description`, while preserving full Persona Studio data in `extensions.persona_studio`) or a native **Lumiverse Persona Export** (`lumiverse_personas` v1). Optionally embed avatars, expressions, add-on avatars, and gallery images (chunked safely for large files).
+   - **Import JSON** auto-detects Persona Studio cards, Lumiverse Persona exports, and Character Cards (v1/v2/v3), restoring local add-ons, re-linking matching global add-ons (converting missing ones to local add-ons so nothing is lost!), and remapping folders, regexes, Box Studio/CSS styles, expressions, and images. When importing a plain Character Card, choose whether extra fields (`personality`, `scenario`, `first_mes`, `mes_example`, `system_prompt`, `post_history_instructions`) merge into **Description** or split into **Local Add-Ons**.
+   - **Direct Library Conversion:** Save any persona straight into your Lumiverse **Character Library** or convert any existing Character Card into a Persona in one click.
+
 ## Permissions (`spindle.json`)
 
 Persona Studio uses least-privilege permissions with zero `requested_capabilities`, zero `app_manipulation`, and zero `regex_scripts_unrestricted`:

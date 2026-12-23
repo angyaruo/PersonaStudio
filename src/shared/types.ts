@@ -314,6 +314,8 @@ export interface PersonaRegexRuleInput {
 
 // Base64 text plus the JSON envelope must fit in a single Spindle WebSocket message.
 export const UPLOAD_PART_CHARS = 768 * 1024;
+export const JSON_TRANSFER_PART_CHARS = 512 * 1024;
+export const MAX_JSON_TRANSFER_PARTS = 256;
 export interface ImageUploadPart {
   type: "ps:upload:part";
   destination: "gallery" | "expressions";
@@ -331,10 +333,88 @@ export interface ImageUploadAck {
   error?: string;
 }
 
+export interface PersonaExportOptionsDTO {
+  format: "card_v2" | "lumiverse_persona";
+  includeAddonsInDescription: "all" | "enabled" | "none";
+  includeImages: boolean;
+  includeGalleryImages: boolean;
+  includeStudioData: boolean;
+}
+
+export interface PersonaImportPart {
+  type: "ps:import:part";
+  transferId: string;
+  index: number;
+  last: boolean;
+  data: string;
+  cardFieldMode: "description" | "addons";
+  importImages: boolean;
+  importStudioData: boolean;
+  switchToImported: boolean;
+}
+
+export interface PersonaImportAck {
+  type: "ps:import:ack";
+  transferId: string;
+  index: number;
+  error?: string;
+  createdPersonaId?: string;
+  summary?: string;
+}
+
+export interface PersonaExportStartMsg {
+  type: "ps:export:start";
+  exportId: string;
+  filename: string;
+  mimeType: string;
+  totalParts: number;
+  byteLength: number;
+  summary: string;
+}
+
+export interface PersonaExportPartMsg {
+  type: "ps:export:part";
+  exportId: string;
+  index: number;
+  last: boolean;
+  data: string;
+}
+
+export interface CharacterSummaryForImport {
+  id: string;
+  name: string;
+  tags: string[];
+  hasAvatar: boolean;
+  descriptionPreview: string;
+  extraFields: string[];
+}
+
 export type FrontendToBackendMessage =
   | ImageUploadPart
+  | PersonaImportPart
   | { type: "ps:init"; activeChatId?: string | null }
   | { type: "ps:refresh"; activeChatId?: string | null }
+  | {
+      type: "ps:export:persona";
+      personaId: string;
+      options: PersonaExportOptionsDTO;
+    }
+  | {
+      type: "ps:export:to_character";
+      personaId: string;
+      includeAddonsInDescription: "all" | "enabled" | "none";
+      includeAvatar: boolean;
+    }
+  | {
+      type: "ps:import:list_characters";
+    }
+  | {
+      type: "ps:import:from_character";
+      characterId: string;
+      cardFieldMode: "description" | "addons";
+      importAvatar: boolean;
+      switchToImported: boolean;
+    }
   | {
       type: "ps:gallery:upload";
       personaId: string;
@@ -537,6 +617,13 @@ export type FrontendToBackendMessage =
 
 export type BackendToFrontendMessage =
   | ImageUploadAck
+  | PersonaImportAck
+  | PersonaExportStartMsg
+  | PersonaExportPartMsg
+  | {
+      type: "ps:characters";
+      characters: CharacterSummaryForImport[];
+    }
   | {
       type: "ps:snapshot";
       snapshot: PersonaStudioSnapshot;
@@ -573,7 +660,17 @@ export function isFrontendMessage(raw: unknown): raw is FrontendToBackendMessage
 export function isBackendMessage(raw: unknown): raw is BackendToFrontendMessage {
   if (typeof raw !== "object" || raw === null) return false;
   const t = (raw as { type?: unknown }).type;
-  return t === "ps:snapshot" || t === "ps:models" || t === "ps:toast" || t === "ps:error" || t === "ps:upload:ack";
+  return (
+    t === "ps:snapshot"
+    || t === "ps:models"
+    || t === "ps:toast"
+    || t === "ps:error"
+    || t === "ps:upload:ack"
+    || t === "ps:import:ack"
+    || t === "ps:export:start"
+    || t === "ps:export:part"
+    || t === "ps:characters"
+  );
 }
 
 // ---------------------------------------------------------------------------

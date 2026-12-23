@@ -68,6 +68,8 @@ var COUNCIL_EXPRESSION_TOOL_NAME = "persona_studio_set_expression";
 var USER_STORE_FILE = "persona_studio_store.json";
 var GLOBAL_ADDONS_BUCKET_ID = "__global__";
 var UPLOAD_PART_CHARS = 768 * 1024;
+var JSON_TRANSFER_PART_CHARS = 512 * 1024;
+var MAX_JSON_TRANSFER_PARTS = 256;
 function isFrontendMessage(raw) {
   return typeof raw === "object" && raw !== null && typeof raw.type === "string" && raw.type.startsWith("ps:");
 }
@@ -774,73 +776,6 @@ function receiveImagePart(userId, session, msg) {
   return null;
 }
 
-// src/shared/css-scoper.ts
-var MAX_CUSTOM_CSS_LENGTH = 32768;
-function stripProhibitedControlChars(input) {
-  let out = "";
-  for (let i = 0;i < input.length; i += 1) {
-    const code = input.charCodeAt(i);
-    if (code <= 8 || code === 11 || code === 12 || code >= 14 && code <= 31) {
-      continue;
-    }
-    out += input[i];
-  }
-  return out;
-}
-function isAllowedCssUrl(rawUrl) {
-  const unquoted = rawUrl.trim().replace(/^['"]|['"]$/g, "").trim();
-  const normalized = unquoted.replace(/[\s\r\n]+/g, "").toLowerCase();
-  if (!normalized)
-    return false;
-  if (normalized.startsWith("javascript:") || normalized.startsWith("vbscript:") || normalized.startsWith("data:text/html")) {
-    return false;
-  }
-  if (normalized.startsWith("https://") || normalized.startsWith("http://") || normalized.startsWith("data:image/") || normalized.startsWith("/api/v1/images/") || normalized.startsWith("/api/v1/personas/")) {
-    return true;
-  }
-  return false;
-}
-function sanitizeUserCss(rawCss) {
-  const warnings = [];
-  if (typeof rawCss !== "string" || !rawCss.trim()) {
-    return { css: "", warnings };
-  }
-  let css = stripProhibitedControlChars(rawCss);
-  if (css.length > MAX_CUSTOM_CSS_LENGTH) {
-    css = css.slice(0, MAX_CUSTOM_CSS_LENGTH);
-    warnings.push(`Custom CSS truncated to ${MAX_CUSTOM_CSS_LENGTH} characters.`);
-  }
-  if (/<\/?style/i.test(css)) {
-    css = css.replace(/<\/?style[^>]*>/gi, "");
-    warnings.push("Removed disallowed <style> tag inside CSS.");
-  }
-  css = css.replace(/<!--|-->/g, "");
-  if (/@import\b/i.test(css)) {
-    css = css.replace(/@import\b[^;{}]*(?:;|$)/gi, "");
-    warnings.push("Removed disallowed @import rule.");
-  }
-  if (/expression\s*\(/i.test(css)) {
-    css = css.replace(/expression\s*\([^)]*\)/gi, "none");
-    warnings.push("Removed disallowed CSS expression().");
-  }
-  if (/(?:^|[;{\s])(?:behavior|-moz-binding)\s*:/i.test(css)) {
-    css = css.replace(/(?:behavior|-moz-binding)\s*:[^;{}]*(?:;|$)/gi, "");
-    warnings.push("Removed disallowed behavior/-moz-binding declaration.");
-  }
-  css = css.replace(/url\(\s*([^)]*?)\s*\)/gi, (match, inner) => {
-    if (isAllowedCssUrl(inner)) {
-      return match;
-    }
-    warnings.push(`Blocked disallowed CSS url(${inner.slice(0, 48)}).`);
-    return "none";
-  });
-  if (/javascript:|vbscript:|data:text\/html/i.test(css)) {
-    css = css.replace(/javascript:|vbscript:|data:text\/html/gi, "");
-    warnings.push("Stripped unsafe URI scheme token.");
-  }
-  return { css: css.trim(), warnings };
-}
-
 // src/shared/box-studio.ts
 var BOX_DECO_ICONS = [
   { id: "none", label: "None", svgInner: "" },
@@ -1412,6 +1347,1534 @@ function sanitizeBoxBuilderConfig(raw, fallback) {
 function getBoxPresetById(presetId) {
   const found = BOX_STUDIO_PRESETS.find((p) => p.id === presetId);
   return found ? sanitizeBoxBuilderConfig(found.config) : null;
+}
+
+// src/shared/css-scoper.ts
+var MAX_CUSTOM_CSS_LENGTH = 32768;
+function stripProhibitedControlChars(input) {
+  let out = "";
+  for (let i = 0;i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    if (code <= 8 || code === 11 || code === 12 || code >= 14 && code <= 31) {
+      continue;
+    }
+    out += input[i];
+  }
+  return out;
+}
+function isAllowedCssUrl(rawUrl) {
+  const unquoted = rawUrl.trim().replace(/^['"]|['"]$/g, "").trim();
+  const normalized = unquoted.replace(/[\s\r\n]+/g, "").toLowerCase();
+  if (!normalized)
+    return false;
+  if (normalized.startsWith("javascript:") || normalized.startsWith("vbscript:") || normalized.startsWith("data:text/html")) {
+    return false;
+  }
+  if (normalized.startsWith("https://") || normalized.startsWith("http://") || normalized.startsWith("data:image/") || normalized.startsWith("/api/v1/images/") || normalized.startsWith("/api/v1/personas/")) {
+    return true;
+  }
+  return false;
+}
+function sanitizeUserCss(rawCss) {
+  const warnings = [];
+  if (typeof rawCss !== "string" || !rawCss.trim()) {
+    return { css: "", warnings };
+  }
+  let css = stripProhibitedControlChars(rawCss);
+  if (css.length > MAX_CUSTOM_CSS_LENGTH) {
+    css = css.slice(0, MAX_CUSTOM_CSS_LENGTH);
+    warnings.push(`Custom CSS truncated to ${MAX_CUSTOM_CSS_LENGTH} characters.`);
+  }
+  if (/<\/?style/i.test(css)) {
+    css = css.replace(/<\/?style[^>]*>/gi, "");
+    warnings.push("Removed disallowed <style> tag inside CSS.");
+  }
+  css = css.replace(/<!--|-->/g, "");
+  if (/@import\b/i.test(css)) {
+    css = css.replace(/@import\b[^;{}]*(?:;|$)/gi, "");
+    warnings.push("Removed disallowed @import rule.");
+  }
+  if (/expression\s*\(/i.test(css)) {
+    css = css.replace(/expression\s*\([^)]*\)/gi, "none");
+    warnings.push("Removed disallowed CSS expression().");
+  }
+  if (/(?:^|[;{\s])(?:behavior|-moz-binding)\s*:/i.test(css)) {
+    css = css.replace(/(?:behavior|-moz-binding)\s*:[^;{}]*(?:;|$)/gi, "");
+    warnings.push("Removed disallowed behavior/-moz-binding declaration.");
+  }
+  css = css.replace(/url\(\s*([^)]*?)\s*\)/gi, (match, inner) => {
+    if (isAllowedCssUrl(inner)) {
+      return match;
+    }
+    warnings.push(`Blocked disallowed CSS url(${inner.slice(0, 48)}).`);
+    return "none";
+  });
+  if (/javascript:|vbscript:|data:text\/html/i.test(css)) {
+    css = css.replace(/javascript:|vbscript:|data:text\/html/gi, "");
+    warnings.push("Stripped unsafe URI scheme token.");
+  }
+  return { css: css.trim(), warnings };
+}
+
+// src/shared/persona-portability.ts
+var PERSONA_PORTABLE_FORMAT = "persona_studio_persona";
+var PERSONA_PORTABLE_VERSION = 1;
+var LUMIVERSE_PERSONAS_EXPORT_TYPE = "lumiverse_personas";
+var LUMIVERSE_PERSONAS_EXPORT_VERSION = 1;
+var BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+var IMAGE_DATA_URL_RE = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/;
+function uint8ArrayToBase64(bytes) {
+  const parts = [];
+  const len = bytes.length;
+  for (let i = 0;i < len; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < len ? bytes[i + 1] : 0;
+    const b2 = i + 2 < len ? bytes[i + 2] : 0;
+    const triple = b0 << 16 | b1 << 8 | b2;
+    parts.push(BASE64_ALPHABET[triple >> 18 & 63], BASE64_ALPHABET[triple >> 12 & 63], i + 1 < len ? BASE64_ALPHABET[triple >> 6 & 63] : "=", i + 2 < len ? BASE64_ALPHABET[triple & 63] : "=");
+  }
+  return parts.join("");
+}
+function base64ToUint8Array(base64) {
+  const cleaned = base64.replace(/\s+/g, "").replace(/=+$/, "");
+  const outLen = Math.floor(cleaned.length * 3 / 4);
+  const out = new Uint8Array(outLen);
+  let outIdx = 0;
+  let buffer = 0;
+  let bits = 0;
+  for (let i = 0;i < cleaned.length; i += 1) {
+    const val = BASE64_ALPHABET.indexOf(cleaned[i]);
+    if (val < 0)
+      continue;
+    buffer = buffer << 6 | val;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      if (outIdx < outLen) {
+        out[outIdx++] = buffer >> bits & 255;
+      }
+    }
+  }
+  return outIdx === outLen ? out : out.subarray(0, outIdx);
+}
+function bytesToImageDataUrl(bytes, mimeType) {
+  const safeMime = mimeType && /^image\/[a-zA-Z0-9.+-]+$/.test(mimeType) ? mimeType : detectImageMime(bytes);
+  return `data:${safeMime};base64,${uint8ArrayToBase64(bytes)}`;
+}
+function parseImageDataUrl(dataUrl) {
+  if (typeof dataUrl !== "string")
+    return null;
+  const match = dataUrl.match(IMAGE_DATA_URL_RE);
+  if (!match)
+    return null;
+  return {
+    mimeType: match[1].toLowerCase(),
+    bytes: base64ToUint8Array(match[2])
+  };
+}
+function isSafeImageDataUrl(value) {
+  return typeof value === "string" && IMAGE_DATA_URL_RE.test(value);
+}
+function detectImageMime(bytes) {
+  if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) {
+    return "image/jpeg";
+  }
+  if (bytes.length >= 12 && bytes[0] === 82 && bytes[1] === 73 && bytes[2] === 70 && bytes[3] === 70 && bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80) {
+    return "image/webp";
+  }
+  if (bytes.length >= 4 && bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70) {
+    return "image/gif";
+  }
+  return "image/png";
+}
+function extFromMime(mimeType) {
+  if (mimeType.includes("jpeg") || mimeType.includes("jpg"))
+    return "jpg";
+  if (mimeType.includes("webp"))
+    return "webp";
+  if (mimeType.includes("gif"))
+    return "gif";
+  if (mimeType.includes("avif"))
+    return "avif";
+  return "png";
+}
+function slugifyFilename(name) {
+  const cleaned = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return cleaned || "persona";
+}
+function buildExportFilename(personaName, format) {
+  const slug = slugifyFilename(personaName);
+  return format === "card_v2" ? `${slug}.persona-card.json` : `${slug}.lumiverse-persona.json`;
+}
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function asString(value, fallback = "") {
+  return typeof value === "string" ? value : fallback;
+}
+function deepCloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+function stripReservedPersonaMetadataKeys(metadata) {
+  const out = {};
+  for (const [k, v] of Object.entries(metadata)) {
+    if (k === "addons" || k === "attached_global_addons" || k === "avatar_crop_image_id" || k === "original_image_id" || k === "persona_studio") {
+      continue;
+    }
+    out[k] = deepCloneJson(v);
+  }
+  return out;
+}
+function formatPronounsSummary(fields) {
+  const parts = [
+    asString(fields.subjective_pronoun).trim(),
+    asString(fields.objective_pronoun).trim(),
+    asString(fields.possessive_pronoun).trim(),
+    asString(fields.possessive_pronoun_standalone).trim(),
+    asString(fields.reflexive_pronoun).trim()
+  ].filter(Boolean);
+  return parts.join("/");
+}
+function buildCharacterDescriptionFromPersona(persona, localAddons, attachedGlobalAddons, includeAddons = "all") {
+  const sections = [];
+  const metaLines = [];
+  if (persona.title.trim())
+    metaLines.push(`Title: ${persona.title.trim()}`);
+  const pronouns = formatPronounsSummary(persona);
+  if (pronouns)
+    metaLines.push(`Pronouns: ${pronouns}`);
+  if (metaLines.length > 0)
+    sections.push(metaLines.join(`
+`));
+  if (persona.description.trim()) {
+    sections.push(persona.description.trim());
+  }
+  if (includeAddons !== "none") {
+    const combined = [];
+    for (const a of localAddons) {
+      combined.push({
+        label: a.label || a.id,
+        content: a.content ?? "",
+        enabled: a.enabled !== false,
+        sortOrder: typeof a.sort_order === "number" ? a.sort_order : combined.length,
+        outlet: a.outlet_name ?? null,
+        isGlobal: false
+      });
+    }
+    for (const g of attachedGlobalAddons) {
+      combined.push({
+        label: g.label || g.originalId,
+        content: g.content ?? "",
+        enabled: g.enabled !== false,
+        sortOrder: typeof g.sort_order === "number" ? g.sort_order : 1000 + combined.length,
+        outlet: null,
+        isGlobal: true
+      });
+    }
+    combined.sort((a, b) => a.sortOrder - b.sortOrder);
+    const addonBlocks = [];
+    for (const addon of combined) {
+      if (includeAddons === "enabled" && !addon.enabled)
+        continue;
+      if (!addon.content.trim() && !addon.label.trim())
+        continue;
+      const tags = [];
+      if (addon.isGlobal)
+        tags.push("global");
+      if (addon.outlet)
+        tags.push(`outlet: ${addon.outlet}`);
+      if (!addon.enabled)
+        tags.push("disabled");
+      const suffix = tags.length > 0 ? ` (${tags.join(", ")})` : "";
+      const heading = `### ${addon.label.trim() || "Add-On"}${suffix}`;
+      addonBlocks.push(addon.content.trim() ? `${heading}
+${addon.content.trim()}` : heading);
+    }
+    if (addonBlocks.length > 0) {
+      sections.push(`## Add-Ons
+
+${addonBlocks.join(`
+
+`)}`);
+    }
+  }
+  return sections.join(`
+
+`).trim();
+}
+function buildCardCreatorNotes(bundle) {
+  const parts = ["Exported from Persona Studio."];
+  const counts = [];
+  if (bundle.localAddons.length > 0)
+    counts.push(`${bundle.localAddons.length} local add-on${bundle.localAddons.length === 1 ? "" : "s"}`);
+  if (bundle.attachedGlobalAddons.length > 0) {
+    counts.push(`${bundle.attachedGlobalAddons.length} global add-on${bundle.attachedGlobalAddons.length === 1 ? "" : "s"}`);
+  }
+  if (bundle.studioData?.addonFolders.length) {
+    counts.push(`${bundle.studioData.addonFolders.length} folder${bundle.studioData.addonFolders.length === 1 ? "" : "s"}`);
+  }
+  if (bundle.studioData?.regexRules.length) {
+    counts.push(`${bundle.studioData.regexRules.length} regex${bundle.studioData.regexRules.length === 1 ? "" : "es"}`);
+  }
+  if (bundle.studioData?.expressions.length) {
+    counts.push(`${bundle.studioData.expressions.length} expression${bundle.studioData.expressions.length === 1 ? "" : "s"}`);
+  }
+  if (bundle.studioData?.messageStyle.enabled) {
+    counts.push(bundle.studioData.messageStyle.styleMode === "box_studio" ? "Box Studio style" : "custom CSS");
+  }
+  if (counts.length > 0) {
+    parts.push(`Includes: ${counts.join(", ")}.`);
+  }
+  parts.push("Import into Lumiverse Characters to use as a character card, or into Persona Studio to restore all persona settings.");
+  return parts.join(" ");
+}
+function buildCharacterCardFromBundle(bundle, options) {
+  const includeAddons = options?.includeAddonsInDescription ?? "all";
+  const description = buildCharacterDescriptionFromPersona(bundle.persona, bundle.localAddons, bundle.attachedGlobalAddons, includeAddons);
+  const tags = ["persona", "persona-studio"];
+  if (bundle.persona.folder.trim())
+    tags.push(bundle.persona.folder.trim());
+  return {
+    spec: "chara_card_v2",
+    spec_version: "2.0",
+    data: {
+      name: bundle.persona.name || "Unnamed Persona",
+      description,
+      personality: "",
+      scenario: "",
+      first_mes: "",
+      mes_example: "",
+      creator_notes: buildCardCreatorNotes(bundle),
+      system_prompt: "",
+      post_history_instructions: "",
+      alternate_greetings: [],
+      tags,
+      creator: "Persona Studio",
+      character_version: "1.0",
+      extensions: {
+        persona_studio: bundle
+      }
+    }
+  };
+}
+function buildLumiversePersonaExportFromBundle(bundle) {
+  const localAddonsMeta = bundle.localAddons.map((a) => ({
+    id: a.id,
+    label: a.label,
+    content: a.content,
+    enabled: a.enabled,
+    sort_order: a.sort_order,
+    ...a.outlet_name !== undefined ? { outlet_name: a.outlet_name } : {}
+  }));
+  const globalAddonsMeta = bundle.attachedGlobalAddons.map((g) => ({
+    id: g.originalId,
+    enabled: g.enabled
+  }));
+  const metadata = {
+    ...stripReservedPersonaMetadataKeys(bundle.persona.metadataExtras),
+    addons: localAddonsMeta,
+    attached_global_addons: globalAddonsMeta,
+    persona_studio: bundle
+  };
+  return {
+    type: LUMIVERSE_PERSONAS_EXPORT_TYPE,
+    version: LUMIVERSE_PERSONAS_EXPORT_VERSION,
+    personas: [
+      {
+        name: bundle.persona.name || "Unnamed Persona",
+        title: bundle.persona.title,
+        description: bundle.persona.description,
+        subjective_pronoun: bundle.persona.subjective_pronoun,
+        objective_pronoun: bundle.persona.objective_pronoun,
+        possessive_pronoun: bundle.persona.possessive_pronoun,
+        reflexive_pronoun: bundle.persona.reflexive_pronoun,
+        possessive_pronoun_standalone: bundle.persona.possessive_pronoun_standalone,
+        folder: bundle.persona.folder,
+        is_default: false,
+        is_narrator: bundle.persona.is_narrator,
+        metadata
+      }
+    ]
+  };
+}
+function getNonEmptyExtraCardFields(card) {
+  const candidates = [
+    { key: "personality", label: "Personality", value: card.personality },
+    { key: "scenario", label: "Scenario", value: card.scenario },
+    { key: "mes_example", label: "Example Dialogue", value: card.mes_example },
+    { key: "first_mes", label: "First Message", value: card.first_mes },
+    { key: "system_prompt", label: "System Prompt", value: card.system_prompt },
+    { key: "post_history_instructions", label: "Post-History Instructions", value: card.post_history_instructions }
+  ];
+  return candidates.filter((c) => c.value.trim().length > 0);
+}
+function buildPersonaFromCharacterCard(card, mode = "description") {
+  const extras = getNonEmptyExtraCardFields(card);
+  const localAddons = [];
+  const descParts = [];
+  if (card.description.trim()) {
+    descParts.push(card.description.trim());
+  }
+  if (mode === "addons") {
+    extras.forEach((field, idx) => {
+      localAddons.push({
+        id: `addon_imp_${field.key}_${idx}`,
+        label: field.label,
+        content: field.value.trim(),
+        enabled: true,
+        sort_order: idx
+      });
+    });
+  } else {
+    for (const field of extras) {
+      descParts.push(`### ${field.label}
+${field.value.trim()}`);
+    }
+  }
+  return {
+    name: card.name.trim() || "Imported Persona",
+    description: descParts.join(`
+
+`).trim(),
+    localAddons
+  };
+}
+function normalizeCardFields(raw) {
+  const alt = Array.isArray(raw.alternate_greetings) ? raw.alternate_greetings.filter((s) => typeof s === "string") : [];
+  const tags = Array.isArray(raw.tags) ? raw.tags.filter((s) => typeof s === "string" && s.trim().length > 0) : [];
+  return {
+    name: asString(raw.name, "Imported Persona").trim() || "Imported Persona",
+    description: asString(raw.description),
+    personality: asString(raw.personality),
+    scenario: asString(raw.scenario),
+    first_mes: asString(raw.first_mes),
+    mes_example: asString(raw.mes_example),
+    creator_notes: asString(raw.creator_notes),
+    system_prompt: asString(raw.system_prompt),
+    post_history_instructions: asString(raw.post_history_instructions),
+    alternate_greetings: alt,
+    tags,
+    creator: asString(raw.creator)
+  };
+}
+function normalizePortableBundle(raw) {
+  if (!isRecord(raw))
+    return null;
+  if (raw.format !== PERSONA_PORTABLE_FORMAT)
+    return null;
+  const p = isRecord(raw.persona) ? raw.persona : null;
+  if (!p || typeof p.name !== "string" || !p.name.trim())
+    return null;
+  const images = {};
+  if (isRecord(raw.images)) {
+    for (const [key, val] of Object.entries(raw.images)) {
+      if (!isRecord(val))
+        continue;
+      if (!isSafeImageDataUrl(val.dataUrl))
+        continue;
+      const mimeType = asString(val.mimeType, "image/png");
+      images[key] = {
+        dataUrl: val.dataUrl,
+        filename: asString(val.filename, `${key}.${extFromMime(mimeType)}`),
+        mimeType
+      };
+    }
+  }
+  const localAddons = [];
+  if (Array.isArray(raw.localAddons)) {
+    for (const item of raw.localAddons) {
+      if (!isRecord(item) || typeof item.id !== "string" || !item.id)
+        continue;
+      localAddons.push({
+        id: item.id,
+        label: asString(item.label, item.id).trim() || item.id,
+        content: asString(item.content),
+        enabled: item.enabled !== false,
+        sort_order: typeof item.sort_order === "number" ? item.sort_order : localAddons.length,
+        ...item.outlet_name === null || typeof item.outlet_name === "string" ? { outlet_name: item.outlet_name } : {},
+        avatarImageKey: typeof item.avatarImageKey === "string" ? item.avatarImageKey : null,
+        avatarCropImageKey: typeof item.avatarCropImageKey === "string" ? item.avatarCropImageKey : null
+      });
+    }
+  }
+  const attachedGlobalAddons = [];
+  if (Array.isArray(raw.attachedGlobalAddons)) {
+    for (const item of raw.attachedGlobalAddons) {
+      if (!isRecord(item))
+        continue;
+      const originalId = asString(item.originalId || item.id);
+      if (!originalId)
+        continue;
+      attachedGlobalAddons.push({
+        originalId,
+        label: asString(item.label, originalId).trim() || originalId,
+        content: asString(item.content),
+        enabled: item.enabled !== false,
+        sort_order: typeof item.sort_order === "number" ? item.sort_order : attachedGlobalAddons.length,
+        metadata: isRecord(item.metadata) ? deepCloneJson(item.metadata) : {},
+        avatarImageKey: typeof item.avatarImageKey === "string" ? item.avatarImageKey : null,
+        avatarCropImageKey: typeof item.avatarCropImageKey === "string" ? item.avatarCropImageKey : null
+      });
+    }
+  }
+  let studioData;
+  if (isRecord(raw.studioData)) {
+    const empty = createEmptyPersonaData();
+    const sd = raw.studioData;
+    const rawStyle = isRecord(sd.messageStyle) ? sd.messageStyle : {};
+    const rawBox = isRecord(rawStyle.boxBuilder) ? rawStyle.boxBuilder : undefined;
+    const rawExprCfg = isRecord(sd.expressionConfig) ? sd.expressionConfig : {};
+    const baseCfg = createDefaultExpressionConfig();
+    const styleMode = rawStyle.styleMode === "box_studio" ? "box_studio" : "custom_css";
+    const sigPos = rawStyle.signaturePosition === "message_body_after" || rawStyle.signaturePosition === "message_body_before" ? rawStyle.signaturePosition : "message_footer";
+    studioData = {
+      gallery: Array.isArray(sd.gallery) ? sd.gallery.filter((g) => isRecord(g) && typeof g.imageKey === "string") : [],
+      altAvatars: Array.isArray(sd.altAvatars) ? sd.altAvatars.filter((a) => isRecord(a) && typeof a.imageKey === "string") : [],
+      defaultAltAvatarId: typeof sd.defaultAltAvatarId === "string" ? sd.defaultAltAvatarId : null,
+      expressions: Array.isArray(sd.expressions) ? sd.expressions.filter((e) => isRecord(e) && typeof e.imageKey === "string") : [],
+      expressionConfig: {
+        ...baseCfg,
+        ...rawExprCfg,
+        mode: rawExprCfg.mode === "sidecar" || rawExprCfg.mode === "council" ? rawExprCfg.mode : "manual",
+        displayMode: rawExprCfg.displayMode === "avatar_only" || rawExprCfg.displayMode === "portrait_only" ? rawExprCfg.displayMode : "both",
+        portraitPosition: {
+          x: Number(rawExprCfg.portraitPosition?.x ?? baseCfg.portraitPosition.x),
+          y: Number(rawExprCfg.portraitPosition?.y ?? baseCfg.portraitPosition.y)
+        },
+        portraitSize: {
+          width: Number(rawExprCfg.portraitSize?.width) || baseCfg.portraitSize.width,
+          height: Number(rawExprCfg.portraitSize?.height) || baseCfg.portraitSize.height
+        }
+      },
+      addonFolders: Array.isArray(sd.addonFolders) ? sd.addonFolders.filter((f) => isRecord(f) && typeof f.id === "string" && typeof f.name === "string") : [],
+      addonFolderAssignments: isRecord(sd.addonFolderAssignments) ? Object.fromEntries(Object.entries(sd.addonFolderAssignments).filter((entry) => typeof entry[1] === "string")) : {},
+      regexRules: Array.isArray(sd.regexRules) ? sd.regexRules.filter((r) => isRecord(r) && typeof r.name === "string" && typeof r.findRegex === "string") : [],
+      messageStyle: {
+        enabled: Boolean(rawStyle.enabled),
+        styleMode,
+        css: sanitizeUserCss(asString(rawStyle.css)).css,
+        forceImportant: rawStyle.forceImportant !== false,
+        signatureHtml: asString(rawStyle.signatureHtml),
+        signaturePosition: sigPos,
+        boxBuilder: sanitizeBoxBuilderConfig(rawBox ?? empty.messageStyle.boxBuilder)
+      }
+    };
+  }
+  return {
+    format: PERSONA_PORTABLE_FORMAT,
+    version: PERSONA_PORTABLE_VERSION,
+    exportedAt: typeof raw.exportedAt === "number" ? raw.exportedAt : Date.now(),
+    persona: {
+      name: p.name.trim(),
+      title: asString(p.title),
+      description: asString(p.description),
+      subjective_pronoun: asString(p.subjective_pronoun),
+      objective_pronoun: asString(p.objective_pronoun),
+      possessive_pronoun: asString(p.possessive_pronoun),
+      reflexive_pronoun: asString(p.reflexive_pronoun),
+      possessive_pronoun_standalone: asString(p.possessive_pronoun_standalone),
+      folder: asString(p.folder),
+      is_narrator: Boolean(p.is_narrator),
+      metadataExtras: isRecord(p.metadataExtras) ? stripReservedPersonaMetadataKeys(p.metadataExtras) : {}
+    },
+    localAddons,
+    attachedGlobalAddons,
+    baseAvatarImageKey: typeof raw.baseAvatarImageKey === "string" ? raw.baseAvatarImageKey : null,
+    ...studioData ? { studioData } : {},
+    images
+  };
+}
+function summarizeBundleEntry(bundle) {
+  const sd = bundle.studioData;
+  return {
+    kind: "bundle",
+    name: bundle.persona.name,
+    title: bundle.persona.title,
+    localAddonCount: bundle.localAddons.length,
+    globalAddonCount: bundle.attachedGlobalAddons.length,
+    folderCount: sd?.addonFolders.length ?? 0,
+    regexCount: sd?.regexRules.length ?? 0,
+    hasStyle: Boolean(sd?.messageStyle.enabled || sd?.messageStyle.css.trim() || sd?.messageStyle.signatureHtml.trim()),
+    styleMode: sd?.messageStyle.styleMode ?? null,
+    imageCount: Object.keys(bundle.images).length,
+    extraCardFields: [],
+    bundle
+  };
+}
+function parseImportedPersonaFile(rawTextOrObj) {
+  let payload = rawTextOrObj;
+  if (typeof rawTextOrObj === "string") {
+    try {
+      payload = JSON.parse(rawTextOrObj);
+    } catch {
+      throw new Error("Invalid JSON file. Please pick a valid Persona or Character Card .json file.");
+    }
+  }
+  if (!isRecord(payload)) {
+    throw new Error("JSON root must be an object.");
+  }
+  const directBundle = normalizePortableBundle(payload);
+  if (directBundle) {
+    return {
+      kind: "persona_studio",
+      formatLabel: "Persona Studio JSON",
+      entries: [summarizeBundleEntry(directBundle)]
+    };
+  }
+  if (payload.type === LUMIVERSE_PERSONAS_EXPORT_TYPE && Array.isArray(payload.personas)) {
+    if (payload.version !== LUMIVERSE_PERSONAS_EXPORT_VERSION) {
+      throw new Error(`Unsupported Lumiverse persona export version: ${String(payload.version)}`);
+    }
+    const entries = [];
+    for (const rawItem of payload.personas) {
+      if (!isRecord(rawItem) || typeof rawItem.name !== "string" || !rawItem.name.trim())
+        continue;
+      const meta = isRecord(rawItem.metadata) ? rawItem.metadata : {};
+      const embedded = normalizePortableBundle(meta.persona_studio);
+      if (embedded) {
+        const mergedBundle = {
+          ...embedded,
+          persona: {
+            ...embedded.persona,
+            name: rawItem.name.trim(),
+            title: asString(rawItem.title, embedded.persona.title),
+            description: asString(rawItem.description, embedded.persona.description),
+            folder: asString(rawItem.folder, embedded.persona.folder)
+          }
+        };
+        entries.push(summarizeBundleEntry(mergedBundle));
+      } else {
+        const localAddons = Array.isArray(meta.addons) ? meta.addons.filter(isRecord) : [];
+        const globalAddons = Array.isArray(meta.attached_global_addons) ? meta.attached_global_addons.filter(isRecord) : [];
+        entries.push({
+          kind: "lumiverse_raw",
+          name: rawItem.name.trim(),
+          title: asString(rawItem.title),
+          localAddonCount: localAddons.length,
+          globalAddonCount: globalAddons.length,
+          folderCount: 0,
+          regexCount: 0,
+          hasStyle: false,
+          styleMode: null,
+          imageCount: 0,
+          extraCardFields: [],
+          lumiverseRaw: {
+            name: rawItem.name.trim(),
+            title: asString(rawItem.title),
+            description: asString(rawItem.description),
+            subjective_pronoun: asString(rawItem.subjective_pronoun),
+            objective_pronoun: asString(rawItem.objective_pronoun),
+            possessive_pronoun: asString(rawItem.possessive_pronoun),
+            reflexive_pronoun: asString(rawItem.reflexive_pronoun),
+            possessive_pronoun_standalone: asString(rawItem.possessive_pronoun_standalone),
+            folder: asString(rawItem.folder),
+            is_default: false,
+            is_narrator: rawItem.is_narrator === true,
+            metadata: deepCloneJson(meta)
+          }
+        });
+      }
+    }
+    if (entries.length === 0) {
+      throw new Error("This Lumiverse persona export contains no valid personas.");
+    }
+    return {
+      kind: "lumiverse_personas",
+      formatLabel: "Lumiverse Persona Export",
+      entries
+    };
+  }
+  if ((payload.spec === "chara_card_v2" || payload.spec === "chara_card_v3") && isRecord(payload.data)) {
+    const ext = isRecord(payload.data.extensions) ? payload.data.extensions : {};
+    const embedded = normalizePortableBundle(ext.persona_studio);
+    if (embedded) {
+      return {
+        kind: "persona_studio_card",
+        formatLabel: "Persona Studio Card (CCv2)",
+        entries: [summarizeBundleEntry(embedded)]
+      };
+    }
+    const card = normalizeCardFields(payload.data);
+    return {
+      kind: "character_card",
+      formatLabel: payload.spec === "chara_card_v3" ? "Character Card v3" : "Character Card v2",
+      entries: [
+        {
+          kind: "character_card",
+          name: card.name,
+          title: "",
+          localAddonCount: 0,
+          globalAddonCount: 0,
+          folderCount: 0,
+          regexCount: 0,
+          hasStyle: false,
+          styleMode: null,
+          imageCount: 0,
+          extraCardFields: getNonEmptyExtraCardFields(card).map((f) => f.label),
+          card
+        }
+      ]
+    };
+  }
+  if (typeof payload.name === "string" && payload.name.trim().length > 0 && (typeof payload.description === "string" || typeof payload.personality === "string" || typeof payload.scenario === "string" || typeof payload.first_mes === "string" || typeof payload.mes_example === "string")) {
+    const card = normalizeCardFields(payload);
+    return {
+      kind: "character_card",
+      formatLabel: "Character Card v1",
+      entries: [
+        {
+          kind: "character_card",
+          name: card.name,
+          title: "",
+          localAddonCount: 0,
+          globalAddonCount: 0,
+          folderCount: 0,
+          regexCount: 0,
+          hasStyle: false,
+          styleMode: null,
+          imageCount: 0,
+          extraCardFields: getNonEmptyExtraCardFields(card).map((f) => f.label),
+          card
+        }
+      ]
+    };
+  }
+  throw new Error("Unrecognized file format. Expected a Persona Studio JSON, Lumiverse Persona export, or Character Card JSON (v1/v2/v3).");
+}
+function remapImportedStudioData(source, uploadedImageIds, localAddonIdMap, globalAddonTargetMap) {
+  const out = createEmptyPersonaData();
+  let skippedImages = 0;
+  let skippedRegexes = 0;
+  const altIdMap = new Map;
+  const folderIdMap = new Map;
+  for (const item of source.gallery) {
+    const imageId = uploadedImageIds.get(item.imageKey);
+    if (!imageId) {
+      skippedImages += 1;
+      continue;
+    }
+    out.gallery.push({
+      id: `gal_${crypto.randomUUID().slice(0, 10)}`,
+      imageId,
+      title: asString(item.title, "Untitled"),
+      caption: asString(item.caption),
+      tags: Array.isArray(item.tags) ? item.tags.filter((t) => typeof t === "string" && t.trim().length > 0) : [],
+      favorite: Boolean(item.favorite),
+      createdAt: typeof item.createdAt === "number" ? item.createdAt : Date.now()
+    });
+  }
+  for (const alt of source.altAvatars) {
+    const imageId = uploadedImageIds.get(alt.imageKey);
+    if (!imageId) {
+      skippedImages += 1;
+      continue;
+    }
+    const newId = `alt_${crypto.randomUUID().slice(0, 10)}`;
+    if (alt.id)
+      altIdMap.set(alt.id, newId);
+    out.altAvatars.push({
+      id: newId,
+      imageId,
+      label: asString(alt.label, "Alt Avatar"),
+      createdAt: typeof alt.createdAt === "number" ? alt.createdAt : Date.now()
+    });
+  }
+  out.defaultAltAvatarId = source.defaultAltAvatarId ? altIdMap.get(source.defaultAltAvatarId) ?? null : null;
+  for (const expr of source.expressions) {
+    const imageId = uploadedImageIds.get(expr.imageKey);
+    if (!imageId) {
+      skippedImages += 1;
+      continue;
+    }
+    out.expressions.push({
+      id: `exp_${crypto.randomUUID().slice(0, 10)}`,
+      label: asString(expr.label, "expression"),
+      ...typeof expr.displayName === "string" && expr.displayName.trim() ? { displayName: expr.displayName.trim() } : {},
+      imageId,
+      createdAt: typeof expr.createdAt === "number" ? expr.createdAt : Date.now()
+    });
+  }
+  out.expressionConfig = {
+    ...createDefaultExpressionConfig(),
+    ...source.expressionConfig,
+    portraitPosition: { ...source.expressionConfig.portraitPosition },
+    portraitSize: { ...source.expressionConfig.portraitSize }
+  };
+  if (out.expressionConfig.fallbackLabel && !out.expressions.some((e) => e.label.toLowerCase() === out.expressionConfig.fallbackLabel.toLowerCase())) {
+    out.expressionConfig.fallbackLabel = null;
+  }
+  for (const folder of source.addonFolders) {
+    const newId = `fld_${crypto.randomUUID().slice(0, 10)}`;
+    folderIdMap.set(folder.id, newId);
+    out.addonFolders.push({
+      id: newId,
+      name: asString(folder.name, "Folder"),
+      color: asString(folder.color, "#8b7cf8"),
+      collapsed: Boolean(folder.collapsed),
+      sortOrder: typeof folder.sortOrder === "number" ? folder.sortOrder : out.addonFolders.length
+    });
+  }
+  for (const [oldAssignKey, oldFolderId] of Object.entries(source.addonFolderAssignments)) {
+    const newFolderId = folderIdMap.get(oldFolderId);
+    if (!newFolderId)
+      continue;
+    if (oldAssignKey.startsWith("local:")) {
+      const oldAddonId = oldAssignKey.slice("local:".length);
+      const newAddonId = localAddonIdMap.get(oldAddonId);
+      if (newAddonId) {
+        out.addonFolderAssignments[makeAddonAssignmentKey("local", newAddonId)] = newFolderId;
+      }
+    } else if (oldAssignKey.startsWith("global:")) {
+      const oldGlobalId = oldAssignKey.slice("global:".length);
+      const target = globalAddonTargetMap.get(oldGlobalId);
+      if (target) {
+        out.addonFolderAssignments[makeAddonAssignmentKey(target.kind, target.id)] = newFolderId;
+      }
+    }
+  }
+  for (const rule of source.regexRules) {
+    try {
+      new RegExp(rule.findRegex, rule.flags || "g");
+    } catch {
+      skippedRegexes += 1;
+      continue;
+    }
+    const now = Date.now();
+    out.regexRules.push({
+      ...rule,
+      id: `prx_${crypto.randomUUID().slice(0, 10)}`,
+      sourceScriptId: null,
+      createdAt: typeof rule.createdAt === "number" ? rule.createdAt : now,
+      updatedAt: now
+    });
+  }
+  out.messageStyle = {
+    ...source.messageStyle,
+    css: sanitizeUserCss(source.messageStyle.css).css,
+    boxBuilder: sanitizeBoxBuilderConfig(source.messageStyle.boxBuilder)
+  };
+  return { studioData: out, skippedImages, skippedRegexes };
+}
+
+// src/backend/persona-portability.ts
+var pendingJsonImports = new Map;
+function receiveJsonImportPart(userId, session, msg) {
+  const key = JSON.stringify([userId, session]);
+  const previous = pendingJsonImports.get(key);
+  if (msg.index !== 0 && (!previous || previous.transferId !== msg.transferId || previous.pieces.length !== msg.index)) {
+    throw new Error("Incomplete persona file transfer. Please try importing again.");
+  }
+  if (previous) {
+    clearTimeout(previous.timer);
+    pendingJsonImports.delete(key);
+  }
+  if (typeof msg.data !== "string" || msg.data.length > JSON_TRANSFER_PART_CHARS || msg.index >= MAX_JSON_TRANSFER_PARTS) {
+    throw new Error("Invalid or oversized persona file transfer.");
+  }
+  const pieces = msg.index > 0 ? previous.pieces : [];
+  pieces.push(msg.data);
+  if (msg.last)
+    return pieces.join("");
+  pendingJsonImports.set(key, {
+    transferId: msg.transferId,
+    pieces,
+    timer: setTimeout(() => pendingJsonImports.delete(key), 60000)
+  });
+  return null;
+}
+function extractPortablePersonaFields(persona) {
+  const rec = persona;
+  const rawMeta = persona.metadata && typeof persona.metadata === "object" ? persona.metadata : {};
+  const extras = {};
+  for (const [k, v] of Object.entries(rawMeta)) {
+    if (k === "addons" || k === "attached_global_addons" || k === "avatar_crop_image_id" || k === "original_image_id" || k === "persona_studio") {
+      continue;
+    }
+    extras[k] = JSON.parse(JSON.stringify(v));
+  }
+  return {
+    name: persona.name || "Unnamed Persona",
+    title: persona.title || "",
+    description: persona.description || "",
+    subjective_pronoun: typeof rec.subjective_pronoun === "string" ? rec.subjective_pronoun : "",
+    objective_pronoun: typeof rec.objective_pronoun === "string" ? rec.objective_pronoun : "",
+    possessive_pronoun: typeof rec.possessive_pronoun === "string" ? rec.possessive_pronoun : "",
+    reflexive_pronoun: typeof rec.reflexive_pronoun === "string" ? rec.reflexive_pronoun : "",
+    possessive_pronoun_standalone: typeof rec.possessive_pronoun_standalone === "string" ? rec.possessive_pronoun_standalone : "",
+    folder: persona.folder || "",
+    is_narrator: rec.is_narrator === true,
+    metadataExtras: extras
+  };
+}
+async function readImageIntoMap(spindle2, userId, imageId, images, imageIdToKey, fallbackName) {
+  if (!imageId || typeof imageId !== "string")
+    return { key: null, skipped: false };
+  const cached = imageIdToKey.get(imageId);
+  if (cached)
+    return { key: cached, skipped: false };
+  if (!spindle2.permissions.has("images"))
+    return { key: null, skipped: true };
+  try {
+    const [bytes, meta] = await Promise.all([
+      spindle2.images.readBinary(imageId, userId),
+      spindle2.images.get(imageId, userId).catch(() => null)
+    ]);
+    if (!bytes || bytes.length === 0)
+      return { key: null, skipped: true };
+    const mimeType = meta?.mime_type || undefined;
+    const dataUrl = bytesToImageDataUrl(bytes, mimeType);
+    const resolvedMime = dataUrl.slice(5, dataUrl.indexOf(";")) || "image/png";
+    const key = `img_${imageIdToKey.size + 1}`;
+    images[key] = {
+      dataUrl,
+      filename: meta?.original_filename || fallbackName,
+      mimeType: resolvedMime
+    };
+    imageIdToKey.set(imageId, key);
+    return { key, skipped: false };
+  } catch {
+    return { key: null, skipped: true };
+  }
+}
+async function buildPortablePersonaBundle(spindle2, userId, store, personaId, options) {
+  if (!spindle2.permissions.has("personas")) {
+    throw new Error('Grant the "personas" permission to export personas.');
+  }
+  const persona = await spindle2.personas.get(personaId, userId);
+  if (!persona)
+    throw new Error("Persona not found.");
+  const fields = extractPortablePersonaFields(persona);
+  const images = {};
+  const imageIdToKey = new Map;
+  let skippedImages = 0;
+  const trackImage = async (imageId, fallbackName) => {
+    if (!options.includeImages || typeof imageId !== "string" || !imageId)
+      return null;
+    const res = await readImageIntoMap(spindle2, userId, imageId, images, imageIdToKey, fallbackName);
+    if (res.skipped)
+      skippedImages += 1;
+    return res.key;
+  };
+  const rawMeta = persona.metadata && typeof persona.metadata === "object" ? persona.metadata : {};
+  const baseImageId = typeof persona.image_id === "string" && persona.image_id ? persona.image_id : typeof rawMeta.avatar_crop_image_id === "string" ? rawMeta.avatar_crop_image_id : null;
+  const baseAvatarImageKey = await trackImage(baseImageId, `${persona.name || "persona"}-avatar.png`);
+  const localAddons = [];
+  if (Array.isArray(rawMeta.addons)) {
+    for (const rawItem of rawMeta.addons) {
+      if (!rawItem || typeof rawItem !== "object")
+        continue;
+      const rec = rawItem;
+      if (typeof rec.id !== "string" || !rec.id)
+        continue;
+      const avatarImageKey = await trackImage(rec.avatar_image_id, `addon-${rec.id}.png`);
+      const avatarCropImageKey = await trackImage(rec.avatar_crop_image_id, `addon-${rec.id}-crop.png`);
+      localAddons.push({
+        id: rec.id,
+        label: typeof rec.label === "string" && rec.label.trim() ? rec.label : rec.id,
+        content: typeof rec.content === "string" ? rec.content : "",
+        enabled: rec.enabled !== false,
+        sort_order: typeof rec.sort_order === "number" ? rec.sort_order : localAddons.length,
+        ...rec.outlet_name === null || typeof rec.outlet_name === "string" ? { outlet_name: rec.outlet_name } : {},
+        ...avatarImageKey ? { avatarImageKey } : {},
+        ...avatarCropImageKey ? { avatarCropImageKey } : {}
+      });
+    }
+  }
+  const attachedGlobalAddons = [];
+  if (Array.isArray(rawMeta.attached_global_addons)) {
+    let globalMap = new Map;
+    try {
+      const gList = await spindle2.global_addons.list({ limit: 500, userId });
+      globalMap = new Map(gList.data.map((g) => [g.id, g]));
+    } catch {}
+    for (const rawRef of rawMeta.attached_global_addons) {
+      if (!rawRef || typeof rawRef !== "object")
+        continue;
+      const rec = rawRef;
+      if (typeof rec.id !== "string" || !rec.id)
+        continue;
+      let gAddon = globalMap.get(rec.id) ?? null;
+      if (!gAddon) {
+        gAddon = await spindle2.global_addons.get(rec.id, userId).catch(() => null);
+      }
+      const avatarImageKey = await trackImage(rec.avatar_image_id, `global-addon-${rec.id}.png`);
+      const avatarCropImageKey = await trackImage(rec.avatar_crop_image_id, `global-addon-${rec.id}-crop.png`);
+      attachedGlobalAddons.push({
+        originalId: rec.id,
+        label: gAddon?.label || rec.id,
+        content: gAddon?.content ?? "",
+        enabled: rec.enabled !== false,
+        sort_order: typeof gAddon?.sort_order === "number" ? gAddon.sort_order : attachedGlobalAddons.length,
+        metadata: gAddon?.metadata && typeof gAddon.metadata === "object" ? JSON.parse(JSON.stringify(gAddon.metadata)) : {},
+        ...avatarImageKey ? { avatarImageKey } : {},
+        ...avatarCropImageKey ? { avatarCropImageKey } : {}
+      });
+    }
+  }
+  let studioData;
+  if (options.includeStudioData) {
+    const pData = store.personas[personaId] ?? createEmptyPersonaData();
+    const gallery = [];
+    if (options.includeImages && options.includeGalleryImages) {
+      for (const item of pData.gallery) {
+        const key = await trackImage(item.imageId, `${item.title || "gallery"}.png`);
+        if (!key)
+          continue;
+        gallery.push({
+          id: item.id,
+          imageKey: key,
+          title: item.title,
+          caption: item.caption,
+          tags: [...item.tags],
+          favorite: item.favorite,
+          createdAt: item.createdAt
+        });
+      }
+    }
+    const altAvatars = [];
+    if (options.includeImages) {
+      for (const alt of pData.altAvatars) {
+        const key = await trackImage(alt.imageId, `${alt.label || "alt-avatar"}.png`);
+        if (!key)
+          continue;
+        altAvatars.push({
+          id: alt.id,
+          imageKey: key,
+          label: alt.label,
+          createdAt: alt.createdAt
+        });
+      }
+    }
+    const expressions = [];
+    if (options.includeImages) {
+      for (const expr of pData.expressions) {
+        const key = await trackImage(expr.imageId, `${expr.label || "expression"}.png`);
+        if (!key)
+          continue;
+        expressions.push({
+          id: expr.id,
+          imageKey: key,
+          label: expr.label,
+          ...expr.displayName ? { displayName: expr.displayName } : {},
+          createdAt: expr.createdAt
+        });
+      }
+    }
+    studioData = {
+      gallery,
+      altAvatars,
+      defaultAltAvatarId: pData.defaultAltAvatarId && altAvatars.some((a) => a.id === pData.defaultAltAvatarId) ? pData.defaultAltAvatarId : null,
+      expressions,
+      expressionConfig: JSON.parse(JSON.stringify(pData.expressionConfig)),
+      addonFolders: JSON.parse(JSON.stringify(pData.addonFolders)),
+      addonFolderAssignments: { ...pData.addonFolderAssignments },
+      regexRules: JSON.parse(JSON.stringify(pData.regexRules)),
+      messageStyle: JSON.parse(JSON.stringify(pData.messageStyle))
+    };
+  }
+  return {
+    bundle: {
+      format: PERSONA_PORTABLE_FORMAT,
+      version: PERSONA_PORTABLE_VERSION,
+      exportedAt: Date.now(),
+      persona: fields,
+      localAddons,
+      attachedGlobalAddons,
+      baseAvatarImageKey,
+      ...studioData ? { studioData } : {},
+      images
+    },
+    skippedImages
+  };
+}
+async function buildPersonaExportPayload(spindle2, userId, store, personaId, options) {
+  const { bundle, skippedImages } = await buildPortablePersonaBundle(spindle2, userId, store, personaId, {
+    includeImages: options.includeImages,
+    includeGalleryImages: options.includeGalleryImages,
+    includeStudioData: options.includeStudioData
+  });
+  const payload = options.format === "lumiverse_persona" ? buildLumiversePersonaExportFromBundle(bundle) : buildCharacterCardFromBundle(bundle, {
+    includeAddonsInDescription: options.includeAddonsInDescription
+  });
+  const json = JSON.stringify(payload, null, 2);
+  const filename = buildExportFilename(bundle.persona.name, options.format);
+  const bits = [];
+  if (bundle.localAddons.length > 0)
+    bits.push(`${bundle.localAddons.length} local add-on(s)`);
+  if (bundle.attachedGlobalAddons.length > 0)
+    bits.push(`${bundle.attachedGlobalAddons.length} global add-on(s)`);
+  if (bundle.studioData?.addonFolders.length)
+    bits.push(`${bundle.studioData.addonFolders.length} folder(s)`);
+  if (bundle.studioData?.regexRules.length)
+    bits.push(`${bundle.studioData.regexRules.length} regex(es)`);
+  const imgCount = Object.keys(bundle.images).length;
+  if (imgCount > 0)
+    bits.push(`${imgCount} image(s)`);
+  if (skippedImages > 0)
+    bits.push(`${skippedImages} image(s) skipped`);
+  const summary = `Exported "${bundle.persona.name}"` + (bits.length > 0 ? ` (${bits.join(", ")})` : "") + ".";
+  return {
+    filename,
+    mimeType: "application/json",
+    json,
+    summary
+  };
+}
+async function exportPersonaToCharacterLibrary(spindle2, userId, store, personaId, options) {
+  if (!spindle2.permissions.has("personas")) {
+    throw new Error('Grant the "personas" permission to read personas.');
+  }
+  if (!spindle2.permissions.has("characters")) {
+    throw new Error('Grant the "characters" permission to save a persona as a character card.');
+  }
+  const { bundle } = await buildPortablePersonaBundle(spindle2, userId, store, personaId, {
+    includeImages: options.includeAvatar,
+    includeGalleryImages: false,
+    includeStudioData: true
+  });
+  const description = buildCharacterDescriptionFromPersona(bundle.persona, bundle.localAddons, bundle.attachedGlobalAddons, options.includeAddonsInDescription);
+  const tags = ["persona", "persona-studio"];
+  if (bundle.persona.folder.trim())
+    tags.push(bundle.persona.folder.trim());
+  const lightBundle = {
+    ...bundle,
+    baseAvatarImageKey: null,
+    images: {},
+    studioData: bundle.studioData ? { ...bundle.studioData, gallery: [], altAvatars: [], defaultAltAvatarId: null, expressions: [] } : undefined
+  };
+  const created = await spindle2.characters.create({
+    name: bundle.persona.name,
+    description,
+    tags,
+    creator: "Persona Studio",
+    creator_notes: `Converted from persona "${bundle.persona.name}" by Persona Studio.`,
+    extensions: {
+      persona_studio: lightBundle
+    }
+  }, userId);
+  let avatarCopied = false;
+  if (options.includeAvatar && bundle.baseAvatarImageKey) {
+    const asset = bundle.images[bundle.baseAvatarImageKey];
+    const parsed = asset ? parseImageDataUrl(asset.dataUrl) : null;
+    if (parsed && parsed.bytes.length > 0) {
+      try {
+        await spindle2.characters.setAvatar(created.id, {
+          data: parsed.bytes,
+          filename: asset.filename || `${bundle.persona.name}.png`,
+          mime_type: parsed.mimeType
+        }, userId);
+        avatarCopied = true;
+      } catch {}
+    }
+  }
+  return {
+    character: created,
+    summary: `Saved "${created.name}" to your Character Library` + (avatarCopied ? " with avatar." : ".")
+  };
+}
+function characterDtoToParsedCard(c) {
+  return {
+    name: c.name || "Imported Persona",
+    description: c.description || "",
+    personality: c.personality || "",
+    scenario: c.scenario || "",
+    first_mes: c.first_mes || "",
+    mes_example: c.mes_example || "",
+    creator_notes: c.creator_notes || "",
+    system_prompt: c.system_prompt || "",
+    post_history_instructions: c.post_history_instructions || "",
+    alternate_greetings: Array.isArray(c.alternate_greetings) ? c.alternate_greetings : [],
+    tags: Array.isArray(c.tags) ? c.tags : [],
+    creator: c.creator || ""
+  };
+}
+async function listCharactersForImport(spindle2, userId) {
+  if (!spindle2.permissions.has("characters")) {
+    throw new Error('Grant the "characters" permission to browse character cards.');
+  }
+  const res = await spindle2.characters.list({ limit: 200, userId });
+  return res.data.map((c) => {
+    const card = characterDtoToParsedCard(c);
+    const preview = (c.description || c.personality || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    return {
+      id: c.id,
+      name: c.name || "Unnamed Character",
+      tags: Array.isArray(c.tags) ? c.tags : [],
+      hasAvatar: Boolean(c.image_id),
+      descriptionPreview: preview,
+      extraFields: getNonEmptyExtraCardFields(card).map((f) => f.label)
+    };
+  });
+}
+async function uploadEmbeddedImages(spindle2, userId, images, enabled) {
+  const uploaded = new Map;
+  const entries = Object.entries(images);
+  if (entries.length === 0)
+    return { uploaded, skipped: 0 };
+  if (!enabled || !spindle2.permissions.has("images")) {
+    return { uploaded, skipped: entries.length };
+  }
+  let skipped = 0;
+  for (const [key, asset] of entries) {
+    try {
+      const img = await spindle2.images.uploadFromDataUrl(asset.dataUrl, {
+        originalFilename: asset.filename || `${key}.png`,
+        userId
+      });
+      uploaded.set(key, img.id);
+    } catch {
+      skipped += 1;
+    }
+  }
+  return { uploaded, skipped };
+}
+async function importPortableBundle(spindle2, storeManager, userId, bundle, options) {
+  const { uploaded, skipped: uploadSkipped } = await uploadEmbeddedImages(spindle2, userId, bundle.images, options.importImages);
+  const localAddonIdMap = new Map;
+  const nextLocalAddons = [];
+  bundle.localAddons.forEach((addon, idx) => {
+    const newId = `addon_${crypto.randomUUID().slice(0, 10)}`;
+    localAddonIdMap.set(addon.id, newId);
+    const avatarId = addon.avatarImageKey ? uploaded.get(addon.avatarImageKey) : undefined;
+    const cropId = addon.avatarCropImageKey ? uploaded.get(addon.avatarCropImageKey) : undefined;
+    nextLocalAddons.push({
+      id: newId,
+      label: addon.label,
+      content: addon.content,
+      enabled: addon.enabled,
+      sort_order: typeof addon.sort_order === "number" ? addon.sort_order : idx,
+      ...addon.outlet_name !== undefined ? { outlet_name: addon.outlet_name } : {},
+      ...avatarId ? { avatar_image_id: avatarId } : {},
+      ...cropId ? { avatar_crop_image_id: cropId } : {}
+    });
+  });
+  let existingGlobals = [];
+  try {
+    const gRes = await spindle2.global_addons.list({ limit: 500, userId });
+    existingGlobals = gRes.data;
+  } catch {
+    existingGlobals = [];
+  }
+  const globalTargetMap = new Map;
+  const nextAttachedGlobals = [];
+  let linkedGlobalCount = 0;
+  let convertedGlobalCount = 0;
+  for (const g of bundle.attachedGlobalAddons) {
+    const matched = existingGlobals.find((ex) => ex.id === g.originalId) ?? existingGlobals.find((ex) => ex.label.trim().toLowerCase() === g.label.trim().toLowerCase() && (ex.content ?? "") === (g.content ?? ""));
+    const avatarId = g.avatarImageKey ? uploaded.get(g.avatarImageKey) : undefined;
+    const cropId = g.avatarCropImageKey ? uploaded.get(g.avatarCropImageKey) : undefined;
+    if (matched) {
+      nextAttachedGlobals.push({
+        id: matched.id,
+        enabled: g.enabled,
+        ...avatarId ? { avatar_image_id: avatarId } : {},
+        ...cropId ? { avatar_crop_image_id: cropId } : {}
+      });
+      globalTargetMap.set(g.originalId, { kind: "global", id: matched.id });
+      linkedGlobalCount += 1;
+    } else {
+      const fallbackLocalId = `addon_${crypto.randomUUID().slice(0, 10)}`;
+      nextLocalAddons.push({
+        id: fallbackLocalId,
+        label: g.label,
+        content: g.content,
+        enabled: g.enabled,
+        sort_order: nextLocalAddons.length,
+        ...avatarId ? { avatar_image_id: avatarId } : {},
+        ...cropId ? { avatar_crop_image_id: cropId } : {}
+      });
+      globalTargetMap.set(g.originalId, { kind: "local", id: fallbackLocalId });
+      convertedGlobalCount += 1;
+    }
+  }
+  const metadata = {
+    ...bundle.persona.metadataExtras,
+    addons: nextLocalAddons,
+    ...nextAttachedGlobals.length > 0 ? { attached_global_addons: nextAttachedGlobals } : {}
+  };
+  const createInput = {
+    name: bundle.persona.name,
+    title: bundle.persona.title,
+    description: bundle.persona.description,
+    folder: bundle.persona.folder,
+    is_default: false,
+    metadata
+  };
+  const extInput = createInput;
+  if (bundle.persona.subjective_pronoun)
+    extInput.subjective_pronoun = bundle.persona.subjective_pronoun;
+  if (bundle.persona.objective_pronoun)
+    extInput.objective_pronoun = bundle.persona.objective_pronoun;
+  if (bundle.persona.possessive_pronoun)
+    extInput.possessive_pronoun = bundle.persona.possessive_pronoun;
+  if (bundle.persona.reflexive_pronoun)
+    extInput.reflexive_pronoun = bundle.persona.reflexive_pronoun;
+  if (bundle.persona.possessive_pronoun_standalone) {
+    extInput.possessive_pronoun_standalone = bundle.persona.possessive_pronoun_standalone;
+  }
+  if (bundle.persona.is_narrator)
+    extInput.is_narrator = true;
+  const created = await spindle2.personas.create(createInput, userId);
+  let skippedRegexes = 0;
+  let baseAvatarAsAlt = false;
+  let skippedStudioImages = 0;
+  await storeManager.mutate(userId, (store) => {
+    const baseData = options.importStudioData && bundle.studioData ? (() => {
+      const remapped = remapImportedStudioData(bundle.studioData, uploaded, localAddonIdMap, globalTargetMap);
+      skippedRegexes = remapped.skippedRegexes;
+      skippedStudioImages = remapped.skippedImages;
+      return remapped.studioData;
+    })() : createEmptyPersonaData();
+    const baseUploadedId = bundle.baseAvatarImageKey ? uploaded.get(bundle.baseAvatarImageKey) : undefined;
+    if (baseUploadedId) {
+      const alreadyAlt = baseData.altAvatars.find((a) => a.imageId === baseUploadedId);
+      if (alreadyAlt) {
+        if (!baseData.defaultAltAvatarId)
+          baseData.defaultAltAvatarId = alreadyAlt.id;
+      } else {
+        const altId = `alt_${crypto.randomUUID().slice(0, 10)}`;
+        baseData.altAvatars.unshift({
+          id: altId,
+          imageId: baseUploadedId,
+          label: "Imported Avatar",
+          createdAt: Date.now()
+        });
+        if (!baseData.defaultAltAvatarId) {
+          baseData.defaultAltAvatarId = altId;
+        }
+      }
+      baseAvatarAsAlt = true;
+    }
+    store.personas[created.id] = baseData;
+  });
+  if (options.switchToImported) {
+    await spindle2.personas.switchActive(created.id, userId).catch(() => {});
+  }
+  const notes = [];
+  if (nextLocalAddons.length > 0)
+    notes.push(`${nextLocalAddons.length} add-on(s)`);
+  if (linkedGlobalCount > 0)
+    notes.push(`${linkedGlobalCount} global add-on(s) linked`);
+  if (convertedGlobalCount > 0)
+    notes.push(`${convertedGlobalCount} global add-on(s) imported as local`);
+  if (options.importStudioData && bundle.studioData) {
+    if (bundle.studioData.addonFolders.length > 0)
+      notes.push(`${bundle.studioData.addonFolders.length} folder(s)`);
+    const savedRegexes = bundle.studioData.regexRules.length - skippedRegexes;
+    if (savedRegexes > 0)
+      notes.push(`${savedRegexes} regex(es)`);
+    if (bundle.studioData.messageStyle.enabled)
+      notes.push("message style");
+  }
+  if (uploaded.size > 0)
+    notes.push(`${uploaded.size} image(s)`);
+  if (baseAvatarAsAlt)
+    notes.push("avatar set as default alt");
+  if (uploadSkipped > 0 || skippedStudioImages > 0) {
+    notes.push(`${Math.max(uploadSkipped, skippedStudioImages)} image(s) skipped`);
+  }
+  if (skippedRegexes > 0)
+    notes.push(`${skippedRegexes} invalid regex(es) skipped`);
+  return {
+    persona: created,
+    summary: `Imported "${created.name}"` + (notes.length > 0 ? ` (${notes.join(", ")})` : "") + "."
+  };
+}
+async function importRawLumiversePersona(spindle2, userId, item, switchToImported) {
+  const rawMeta = item.metadata && typeof item.metadata === "object" ? item.metadata : {};
+  const sanitizedMeta = {};
+  for (const [k, v] of Object.entries(rawMeta)) {
+    if (k === "avatar_crop_image_id" || k === "original_image_id" || k === "persona_studio")
+      continue;
+    sanitizedMeta[k] = JSON.parse(JSON.stringify(v));
+  }
+  const createInput = {
+    name: item.name,
+    title: item.title ?? "",
+    description: item.description ?? "",
+    folder: item.folder ?? "",
+    is_default: false,
+    metadata: sanitizedMeta
+  };
+  const extInput = createInput;
+  if (item.subjective_pronoun)
+    extInput.subjective_pronoun = item.subjective_pronoun;
+  if (item.objective_pronoun)
+    extInput.objective_pronoun = item.objective_pronoun;
+  if (item.possessive_pronoun)
+    extInput.possessive_pronoun = item.possessive_pronoun;
+  if (item.reflexive_pronoun)
+    extInput.reflexive_pronoun = item.reflexive_pronoun;
+  if (item.possessive_pronoun_standalone) {
+    extInput.possessive_pronoun_standalone = item.possessive_pronoun_standalone;
+  }
+  if (item.is_narrator)
+    extInput.is_narrator = true;
+  const created = await spindle2.personas.create(createInput, userId);
+  if (switchToImported) {
+    await spindle2.personas.switchActive(created.id, userId).catch(() => {});
+  }
+  const addonCount = Array.isArray(sanitizedMeta.addons) ? sanitizedMeta.addons.length : 0;
+  return {
+    persona: created,
+    summary: `Imported "${created.name}"` + (addonCount > 0 ? ` (${addonCount} local add-on(s))` : "") + "."
+  };
+}
+async function importFromParsedCard(spindle2, storeManager, userId, card, options) {
+  const converted = buildPersonaFromCharacterCard(card, options.cardFieldMode);
+  const metadata = {};
+  if (converted.localAddons.length > 0) {
+    metadata.addons = converted.localAddons;
+  }
+  const created = await spindle2.personas.create({
+    name: converted.name,
+    title: "",
+    description: converted.description,
+    is_default: false,
+    metadata
+  }, userId);
+  let copiedAvatar = false;
+  if (options.avatarImageId && spindle2.permissions.has("images")) {
+    try {
+      const [bytes, meta] = await Promise.all([
+        spindle2.images.readBinary(options.avatarImageId, userId),
+        spindle2.images.get(options.avatarImageId, userId).catch(() => null)
+      ]);
+      if (bytes && bytes.length > 0) {
+        const dataUrl = bytesToImageDataUrl(bytes, meta?.mime_type || undefined);
+        const uploaded = await spindle2.images.uploadFromDataUrl(dataUrl, {
+          originalFilename: meta?.original_filename || `${converted.name}-avatar.png`,
+          userId
+        });
+        await storeManager.mutate(userId, (s) => {
+          const data = createEmptyPersonaData();
+          const altId = `alt_${crypto.randomUUID().slice(0, 10)}`;
+          data.altAvatars.push({
+            id: altId,
+            imageId: uploaded.id,
+            label: "Character Avatar",
+            createdAt: Date.now()
+          });
+          data.defaultAltAvatarId = altId;
+          s.personas[created.id] = data;
+        });
+        copiedAvatar = true;
+      }
+    } catch {}
+  }
+  if (options.switchToImported) {
+    await spindle2.personas.switchActive(created.id, userId).catch(() => {});
+  }
+  const bits = [];
+  if (converted.localAddons.length > 0) {
+    bits.push(`${converted.localAddons.length} card field(s) saved as add-ons`);
+  } else if (getNonEmptyExtraCardFields(card).length > 0) {
+    bits.push("card fields merged into Description");
+  }
+  if (copiedAvatar)
+    bits.push("avatar set as default alt");
+  return {
+    persona: created,
+    summary: `Converted card "${created.name}" to persona` + (bits.length > 0 ? ` (${bits.join(", ")})` : "") + "."
+  };
+}
+async function importPersonaJsonText(spindle2, storeManager, userId, jsonText, options) {
+  if (!spindle2.permissions.has("personas")) {
+    throw new Error('Grant the "personas" permission to import personas.');
+  }
+  const parsed = parseImportedPersonaFile(jsonText);
+  const createdIds = [];
+  const summaries = [];
+  for (let i = 0;i < parsed.entries.length; i += 1) {
+    const entry = parsed.entries[i];
+    const shouldSwitch = options.switchToImported && i === parsed.entries.length - 1;
+    if (entry.kind === "bundle" && entry.bundle) {
+      const res = await importPortableBundle(spindle2, storeManager, userId, entry.bundle, {
+        importImages: options.importImages,
+        importStudioData: options.importStudioData,
+        switchToImported: shouldSwitch
+      });
+      createdIds.push(res.persona.id);
+      summaries.push(res.summary);
+    } else if (entry.kind === "lumiverse_raw" && entry.lumiverseRaw) {
+      const res = await importRawLumiversePersona(spindle2, userId, entry.lumiverseRaw, shouldSwitch);
+      createdIds.push(res.persona.id);
+      summaries.push(res.summary);
+    } else if (entry.kind === "character_card" && entry.card) {
+      const res = await importFromParsedCard(spindle2, storeManager, userId, entry.card, {
+        cardFieldMode: options.cardFieldMode,
+        switchToImported: shouldSwitch
+      });
+      createdIds.push(res.persona.id);
+      summaries.push(res.summary);
+    }
+  }
+  return {
+    createdPersonaIds: createdIds,
+    summary: summaries.length === 1 ? summaries[0] : `Imported ${createdIds.length} personas from ${parsed.formatLabel}.`
+  };
+}
+async function importPersonaFromCharacterLibrary(spindle2, storeManager, userId, characterId, options) {
+  if (!spindle2.permissions.has("personas")) {
+    throw new Error('Grant the "personas" permission to create personas.');
+  }
+  if (!spindle2.permissions.has("characters")) {
+    throw new Error('Grant the "characters" permission to read character cards.');
+  }
+  const character = await spindle2.characters.get(characterId, userId);
+  if (!character)
+    throw new Error("Character card not found.");
+  const ext = character.extensions && typeof character.extensions === "object" ? character.extensions : {};
+  if (ext.persona_studio) {
+    try {
+      const parsed = parseImportedPersonaFile(JSON.stringify({ spec: "chara_card_v2", spec_version: "2.0", data: { ...character, extensions: ext } }));
+      if (parsed.entries[0]?.kind === "bundle" && parsed.entries[0].bundle) {
+        const res2 = await importPortableBundle(spindle2, storeManager, userId, parsed.entries[0].bundle, {
+          importImages: false,
+          importStudioData: true,
+          switchToImported: options.switchToImported
+        });
+        if (options.importAvatar && character.image_id && spindle2.permissions.has("images")) {
+          try {
+            const [bytes, meta] = await Promise.all([
+              spindle2.images.readBinary(character.image_id, userId),
+              spindle2.images.get(character.image_id, userId).catch(() => null)
+            ]);
+            if (bytes && bytes.length > 0) {
+              const dataUrl = bytesToImageDataUrl(bytes, meta?.mime_type || undefined);
+              const uploaded = await spindle2.images.uploadFromDataUrl(dataUrl, {
+                originalFilename: meta?.original_filename || `${res2.persona.name}-avatar.png`,
+                userId
+              });
+              await storeManager.mutate(userId, (s) => {
+                const data = s.personas[res2.persona.id] ?? createEmptyPersonaData();
+                const altId = `alt_${crypto.randomUUID().slice(0, 10)}`;
+                data.altAvatars.unshift({
+                  id: altId,
+                  imageId: uploaded.id,
+                  label: "Character Avatar",
+                  createdAt: Date.now()
+                });
+                data.defaultAltAvatarId = altId;
+                s.personas[res2.persona.id] = data;
+              });
+            }
+          } catch {}
+        }
+        return { createdPersonaId: res2.persona.id, summary: res2.summary };
+      }
+    } catch {}
+  }
+  const card = characterDtoToParsedCard(character);
+  const res = await importFromParsedCard(spindle2, storeManager, userId, card, {
+    cardFieldMode: options.cardFieldMode,
+    switchToImported: options.switchToImported,
+    avatarImageId: options.importAvatar ? character.image_id : null
+  });
+  return { createdPersonaId: res.persona.id, summary: res.summary };
 }
 
 // src/backend/lumiagent-phoneline.ts
@@ -2484,7 +3947,7 @@ async function handleWriteField(spindle2, deps, userId, surfaceId, itemId, field
       if (!target)
         return { ok: false, error: "Choose at least one valid regex target." };
       const now = Date.now();
-      const { store } = await deps.storeManager.mutate(userId, (s) => {
+      const { store: store2 } = await deps.storeManager.mutate(userId, (s) => {
         const data = getOrCreatePersonaData(s, pid);
         const newRule = {
           id: `prx_${crypto.randomUUID().slice(0, 10)}`,
@@ -2509,11 +3972,11 @@ async function handleWriteField(spindle2, deps, userId, surfaceId, itemId, field
         };
         data.regexRules.push(newRule);
       });
-      const chatId = await deps.resolveActiveChatId(userId);
-      const activePersona = await deps.resolveActivePersona(userId);
-      deps.pushMacroValues(store, activePersona?.id ?? pid, chatId);
+      const chatId2 = await deps.resolveActiveChatId(userId);
+      const activePersona2 = await deps.resolveActivePersona(userId);
+      deps.pushMacroValues(store2, activePersona2?.id ?? pid, chatId2);
       await deps.pushSnapshotToUser(userId, {
-        explicitChatId: chatId,
+        explicitChatId: chatId2,
         syncRegex: true,
         notice: `LumiAgent added regex "${name}".`
       });
@@ -3903,18 +5366,18 @@ async function handleMessageSentEvent(payload, userId) {
   if (!personaId)
     return;
   const pendingKey = `${userId}::${chatId}`;
-  const pending = pendingVisualByUserChat.get(pendingKey);
+  const pending2 = pendingVisualByUserChat.get(pendingKey);
   pendingVisualByUserChat.delete(pendingKey);
   const extraStamp = message.extra?.persona_studio;
-  let wasManuallyQueued = pending?.wasManuallyQueued ?? false;
+  let wasManuallyQueued = pending2?.wasManuallyQueued ?? false;
   const { store } = await storeManager.mutate(userId, (s) => {
     const chatState = getOrCreateChatState(s, chatId);
     const pData = s.personas[personaId];
     let stamp;
     if (extraStamp && extraStamp.personaId) {
       stamp = { ...extraStamp };
-    } else if (pending) {
-      stamp = { ...pending.stamp };
+    } else if (pending2) {
+      stamp = { ...pending2.stamp };
     } else {
       const queuedLabel = chatState.queuedNextExpressionByPersona[personaId] ?? null;
       let exprLabel = null;
@@ -4056,6 +5519,90 @@ async function handleFrontendMessage(msg, userId, frontendSessionId) {
           explicitChatId: msg.activeChatId,
           syncRegex: msg.type === "ps:init"
         });
+        return;
+      }
+      case "ps:export:persona": {
+        const store = await storeManager.read(userId);
+        const result = await buildPersonaExportPayload(spindle, userId, store, msg.personaId, msg.options);
+        const exportId = `exp_${crypto.randomUUID().slice(0, 12)}`;
+        const totalParts = Math.max(1, Math.ceil(result.json.length / JSON_TRANSFER_PART_CHARS));
+        const byteLength = new TextEncoder().encode(result.json).byteLength;
+        sendToUser(userId, {
+          type: "ps:export:start",
+          exportId,
+          filename: result.filename,
+          mimeType: result.mimeType,
+          totalParts,
+          byteLength,
+          summary: result.summary
+        }, frontendSessionId);
+        for (let i = 0;i < totalParts; i += 1) {
+          const start = i * JSON_TRANSFER_PART_CHARS;
+          const chunk = result.json.slice(start, start + JSON_TRANSFER_PART_CHARS);
+          sendToUser(userId, {
+            type: "ps:export:part",
+            exportId,
+            index: i,
+            last: i === totalParts - 1,
+            data: chunk
+          }, frontendSessionId);
+        }
+        return;
+      }
+      case "ps:export:to_character": {
+        const store = await storeManager.read(userId);
+        const result = await exportPersonaToCharacterLibrary(spindle, userId, store, msg.personaId, {
+          includeAddonsInDescription: msg.includeAddonsInDescription,
+          includeAvatar: msg.includeAvatar
+        });
+        sendToUser(userId, { type: "ps:toast", level: "success", message: result.summary }, frontendSessionId);
+        await pushSnapshotToUser(userId, { notice: result.summary });
+        return;
+      }
+      case "ps:import:part": {
+        let error;
+        let createdPersonaId;
+        let summary;
+        try {
+          const fullJson = receiveJsonImportPart(userId, frontendSessionId, msg);
+          if (fullJson !== null) {
+            const res = await importPersonaJsonText(spindle, storeManager, userId, fullJson, {
+              cardFieldMode: msg.cardFieldMode,
+              importImages: msg.importImages,
+              importStudioData: msg.importStudioData,
+              switchToImported: msg.switchToImported
+            });
+            createdPersonaId = res.createdPersonaIds[res.createdPersonaIds.length - 1];
+            summary = res.summary;
+          }
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        }
+        sendToUser(userId, {
+          type: "ps:import:ack",
+          transferId: msg.transferId,
+          index: msg.index,
+          ...error ? { error } : {},
+          ...createdPersonaId ? { createdPersonaId } : {},
+          ...summary ? { summary } : {}
+        }, frontendSessionId);
+        if (!error && summary) {
+          await pushSnapshotToUser(userId, { syncRegex: true, notice: summary });
+        }
+        return;
+      }
+      case "ps:import:list_characters": {
+        const characters = await listCharactersForImport(spindle, userId);
+        sendToUser(userId, { type: "ps:characters", characters }, frontendSessionId);
+        return;
+      }
+      case "ps:import:from_character": {
+        const res = await importPersonaFromCharacterLibrary(spindle, storeManager, userId, msg.characterId, {
+          cardFieldMode: msg.cardFieldMode,
+          importAvatar: msg.importAvatar,
+          switchToImported: msg.switchToImported
+        });
+        await pushSnapshotToUser(userId, { syncRegex: true, notice: res.summary });
         return;
       }
       case "ps:upload:part": {

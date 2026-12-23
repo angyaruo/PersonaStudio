@@ -2,11 +2,12 @@
 var EXTENSION_ID = "persona_studio";
 var GLOBAL_ADDONS_BUCKET_ID = "__global__";
 var UPLOAD_PART_CHARS = 768 * 1024;
+var JSON_TRANSFER_PART_CHARS = 512 * 1024;
 function isBackendMessage(raw) {
   if (typeof raw !== "object" || raw === null)
     return false;
   const t = raw.type;
-  return t === "ps:snapshot" || t === "ps:models" || t === "ps:toast" || t === "ps:error" || t === "ps:upload:ack";
+  return t === "ps:snapshot" || t === "ps:models" || t === "ps:toast" || t === "ps:error" || t === "ps:upload:ack" || t === "ps:import:ack" || t === "ps:export:start" || t === "ps:export:part" || t === "ps:characters";
 }
 function makeAddonAssignmentKey(kind, addonId) {
   return `${kind}:${addonId}`;
@@ -312,6 +313,9 @@ var STAR_FILLED_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill
 var TRASH_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M7 7l1 13h8l1-13"/></svg>';
 var POWER_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>';
 var BOX_STUDIO_ICON_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="6" y="8" width="12" height="8" rx="1.5" stroke-dasharray="2 2"/><path d="M17.5 2.5l.7 1.5 1.5.7-1.5.7-.7 1.5-.7-1.5-1.5-.7 1.5-.7.7-1.5z"/></svg>';
+var EXPORT_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M4 17.5v1.5a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5v-1.5"/></svg>';
+var IMPORT_ICON_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4"/><path d="M7.5 8.5L12 4l4.5 4.5"/><path d="M4 17.5v1.5a1.5 1.5 0 0 0 1.5 1.5h13a1.5 1.5 0 0 0 1.5-1.5v-1.5"/></svg>';
+var CHARACTER_CARD_ICON_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="12" cy="9.5" r="2.7"/><path d="M7.8 17c1-2.2 2.4-3.3 4.2-3.3s3.2 1.1 4.2 3.3"/></svg>';
 var PERSONA_STUDIO_CSS = `
 .ps-root {
   display: flex;
@@ -1332,6 +1336,77 @@ var PERSONA_STUDIO_CSS = `
   flex-wrap: wrap;
   padding-top: 8px;
   border-top: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+}
+
+/* Export / Import buttons placed beside Duplicate & Delete in Lumiverse's native PersonaEditor */
+.ps-editor-action-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ps-editor-action-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lumiverse-text-muted, var(--lumiverse-text-dim, #aeb4c7));
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ps-editor-action-btn:hover {
+  background: var(--lumiverse-fill, rgba(255, 255, 255, 0.08));
+  color: var(--lumiverse-text, #f0f2f8);
+}
+
+.ps-editor-action-btn:focus-visible {
+  outline: 2px solid var(--lumiverse-primary, #9183f6);
+  outline-offset: 1px;
+}
+
+/* Export / Import modal layout */
+.ps-port-modal {
+  gap: 10px;
+  min-width: min(460px, 84vw);
+  color: var(--lumiverse-text, #e8e9f0);
+  font-family: var(--lumiverse-font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 13px;
+}
+
+.ps-port-preview {
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.12));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.04));
+  border-radius: 9px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ps-char-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.ps-char-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--lumiverse-border, rgba(255, 255, 255, 0.1));
+  background: var(--lumiverse-fill-subtle, rgba(255, 255, 255, 0.03));
 }
 
 .ps-empty {
@@ -4343,6 +4418,1062 @@ function createChatIntegration(ctx, callbacks) {
   };
 }
 
+// src/shared/persona-portability.ts
+var PERSONA_PORTABLE_FORMAT = "persona_studio_persona";
+var PERSONA_PORTABLE_VERSION = 1;
+var LUMIVERSE_PERSONAS_EXPORT_TYPE = "lumiverse_personas";
+var LUMIVERSE_PERSONAS_EXPORT_VERSION = 1;
+var IMAGE_DATA_URL_RE = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/;
+function isSafeImageDataUrl(value) {
+  return typeof value === "string" && IMAGE_DATA_URL_RE.test(value);
+}
+function extFromMime(mimeType) {
+  if (mimeType.includes("jpeg") || mimeType.includes("jpg"))
+    return "jpg";
+  if (mimeType.includes("webp"))
+    return "webp";
+  if (mimeType.includes("gif"))
+    return "gif";
+  if (mimeType.includes("avif"))
+    return "avif";
+  return "png";
+}
+function isRecord(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function asString(value, fallback = "") {
+  return typeof value === "string" ? value : fallback;
+}
+function deepCloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+function stripReservedPersonaMetadataKeys(metadata) {
+  const out = {};
+  for (const [k, v] of Object.entries(metadata)) {
+    if (k === "addons" || k === "attached_global_addons" || k === "avatar_crop_image_id" || k === "original_image_id" || k === "persona_studio") {
+      continue;
+    }
+    out[k] = deepCloneJson(v);
+  }
+  return out;
+}
+function getNonEmptyExtraCardFields(card) {
+  const candidates = [
+    { key: "personality", label: "Personality", value: card.personality },
+    { key: "scenario", label: "Scenario", value: card.scenario },
+    { key: "mes_example", label: "Example Dialogue", value: card.mes_example },
+    { key: "first_mes", label: "First Message", value: card.first_mes },
+    { key: "system_prompt", label: "System Prompt", value: card.system_prompt },
+    { key: "post_history_instructions", label: "Post-History Instructions", value: card.post_history_instructions }
+  ];
+  return candidates.filter((c) => c.value.trim().length > 0);
+}
+function normalizeCardFields(raw) {
+  const alt = Array.isArray(raw.alternate_greetings) ? raw.alternate_greetings.filter((s) => typeof s === "string") : [];
+  const tags = Array.isArray(raw.tags) ? raw.tags.filter((s) => typeof s === "string" && s.trim().length > 0) : [];
+  return {
+    name: asString(raw.name, "Imported Persona").trim() || "Imported Persona",
+    description: asString(raw.description),
+    personality: asString(raw.personality),
+    scenario: asString(raw.scenario),
+    first_mes: asString(raw.first_mes),
+    mes_example: asString(raw.mes_example),
+    creator_notes: asString(raw.creator_notes),
+    system_prompt: asString(raw.system_prompt),
+    post_history_instructions: asString(raw.post_history_instructions),
+    alternate_greetings: alt,
+    tags,
+    creator: asString(raw.creator)
+  };
+}
+function normalizePortableBundle(raw) {
+  if (!isRecord(raw))
+    return null;
+  if (raw.format !== PERSONA_PORTABLE_FORMAT)
+    return null;
+  const p = isRecord(raw.persona) ? raw.persona : null;
+  if (!p || typeof p.name !== "string" || !p.name.trim())
+    return null;
+  const images = {};
+  if (isRecord(raw.images)) {
+    for (const [key, val] of Object.entries(raw.images)) {
+      if (!isRecord(val))
+        continue;
+      if (!isSafeImageDataUrl(val.dataUrl))
+        continue;
+      const mimeType = asString(val.mimeType, "image/png");
+      images[key] = {
+        dataUrl: val.dataUrl,
+        filename: asString(val.filename, `${key}.${extFromMime(mimeType)}`),
+        mimeType
+      };
+    }
+  }
+  const localAddons = [];
+  if (Array.isArray(raw.localAddons)) {
+    for (const item of raw.localAddons) {
+      if (!isRecord(item) || typeof item.id !== "string" || !item.id)
+        continue;
+      localAddons.push({
+        id: item.id,
+        label: asString(item.label, item.id).trim() || item.id,
+        content: asString(item.content),
+        enabled: item.enabled !== false,
+        sort_order: typeof item.sort_order === "number" ? item.sort_order : localAddons.length,
+        ...item.outlet_name === null || typeof item.outlet_name === "string" ? { outlet_name: item.outlet_name } : {},
+        avatarImageKey: typeof item.avatarImageKey === "string" ? item.avatarImageKey : null,
+        avatarCropImageKey: typeof item.avatarCropImageKey === "string" ? item.avatarCropImageKey : null
+      });
+    }
+  }
+  const attachedGlobalAddons = [];
+  if (Array.isArray(raw.attachedGlobalAddons)) {
+    for (const item of raw.attachedGlobalAddons) {
+      if (!isRecord(item))
+        continue;
+      const originalId = asString(item.originalId || item.id);
+      if (!originalId)
+        continue;
+      attachedGlobalAddons.push({
+        originalId,
+        label: asString(item.label, originalId).trim() || originalId,
+        content: asString(item.content),
+        enabled: item.enabled !== false,
+        sort_order: typeof item.sort_order === "number" ? item.sort_order : attachedGlobalAddons.length,
+        metadata: isRecord(item.metadata) ? deepCloneJson(item.metadata) : {},
+        avatarImageKey: typeof item.avatarImageKey === "string" ? item.avatarImageKey : null,
+        avatarCropImageKey: typeof item.avatarCropImageKey === "string" ? item.avatarCropImageKey : null
+      });
+    }
+  }
+  let studioData;
+  if (isRecord(raw.studioData)) {
+    const empty = createEmptyPersonaData();
+    const sd = raw.studioData;
+    const rawStyle = isRecord(sd.messageStyle) ? sd.messageStyle : {};
+    const rawBox = isRecord(rawStyle.boxBuilder) ? rawStyle.boxBuilder : undefined;
+    const rawExprCfg = isRecord(sd.expressionConfig) ? sd.expressionConfig : {};
+    const baseCfg = createDefaultExpressionConfig();
+    const styleMode = rawStyle.styleMode === "box_studio" ? "box_studio" : "custom_css";
+    const sigPos = rawStyle.signaturePosition === "message_body_after" || rawStyle.signaturePosition === "message_body_before" ? rawStyle.signaturePosition : "message_footer";
+    studioData = {
+      gallery: Array.isArray(sd.gallery) ? sd.gallery.filter((g) => isRecord(g) && typeof g.imageKey === "string") : [],
+      altAvatars: Array.isArray(sd.altAvatars) ? sd.altAvatars.filter((a) => isRecord(a) && typeof a.imageKey === "string") : [],
+      defaultAltAvatarId: typeof sd.defaultAltAvatarId === "string" ? sd.defaultAltAvatarId : null,
+      expressions: Array.isArray(sd.expressions) ? sd.expressions.filter((e) => isRecord(e) && typeof e.imageKey === "string") : [],
+      expressionConfig: {
+        ...baseCfg,
+        ...rawExprCfg,
+        mode: rawExprCfg.mode === "sidecar" || rawExprCfg.mode === "council" ? rawExprCfg.mode : "manual",
+        displayMode: rawExprCfg.displayMode === "avatar_only" || rawExprCfg.displayMode === "portrait_only" ? rawExprCfg.displayMode : "both",
+        portraitPosition: {
+          x: Number(rawExprCfg.portraitPosition?.x ?? baseCfg.portraitPosition.x),
+          y: Number(rawExprCfg.portraitPosition?.y ?? baseCfg.portraitPosition.y)
+        },
+        portraitSize: {
+          width: Number(rawExprCfg.portraitSize?.width) || baseCfg.portraitSize.width,
+          height: Number(rawExprCfg.portraitSize?.height) || baseCfg.portraitSize.height
+        }
+      },
+      addonFolders: Array.isArray(sd.addonFolders) ? sd.addonFolders.filter((f) => isRecord(f) && typeof f.id === "string" && typeof f.name === "string") : [],
+      addonFolderAssignments: isRecord(sd.addonFolderAssignments) ? Object.fromEntries(Object.entries(sd.addonFolderAssignments).filter((entry) => typeof entry[1] === "string")) : {},
+      regexRules: Array.isArray(sd.regexRules) ? sd.regexRules.filter((r) => isRecord(r) && typeof r.name === "string" && typeof r.findRegex === "string") : [],
+      messageStyle: {
+        enabled: Boolean(rawStyle.enabled),
+        styleMode,
+        css: sanitizeUserCss(asString(rawStyle.css)).css,
+        forceImportant: rawStyle.forceImportant !== false,
+        signatureHtml: asString(rawStyle.signatureHtml),
+        signaturePosition: sigPos,
+        boxBuilder: sanitizeBoxBuilderConfig(rawBox ?? empty.messageStyle.boxBuilder)
+      }
+    };
+  }
+  return {
+    format: PERSONA_PORTABLE_FORMAT,
+    version: PERSONA_PORTABLE_VERSION,
+    exportedAt: typeof raw.exportedAt === "number" ? raw.exportedAt : Date.now(),
+    persona: {
+      name: p.name.trim(),
+      title: asString(p.title),
+      description: asString(p.description),
+      subjective_pronoun: asString(p.subjective_pronoun),
+      objective_pronoun: asString(p.objective_pronoun),
+      possessive_pronoun: asString(p.possessive_pronoun),
+      reflexive_pronoun: asString(p.reflexive_pronoun),
+      possessive_pronoun_standalone: asString(p.possessive_pronoun_standalone),
+      folder: asString(p.folder),
+      is_narrator: Boolean(p.is_narrator),
+      metadataExtras: isRecord(p.metadataExtras) ? stripReservedPersonaMetadataKeys(p.metadataExtras) : {}
+    },
+    localAddons,
+    attachedGlobalAddons,
+    baseAvatarImageKey: typeof raw.baseAvatarImageKey === "string" ? raw.baseAvatarImageKey : null,
+    ...studioData ? { studioData } : {},
+    images
+  };
+}
+function summarizeBundleEntry(bundle) {
+  const sd = bundle.studioData;
+  return {
+    kind: "bundle",
+    name: bundle.persona.name,
+    title: bundle.persona.title,
+    localAddonCount: bundle.localAddons.length,
+    globalAddonCount: bundle.attachedGlobalAddons.length,
+    folderCount: sd?.addonFolders.length ?? 0,
+    regexCount: sd?.regexRules.length ?? 0,
+    hasStyle: Boolean(sd?.messageStyle.enabled || sd?.messageStyle.css.trim() || sd?.messageStyle.signatureHtml.trim()),
+    styleMode: sd?.messageStyle.styleMode ?? null,
+    imageCount: Object.keys(bundle.images).length,
+    extraCardFields: [],
+    bundle
+  };
+}
+function parseImportedPersonaFile(rawTextOrObj) {
+  let payload = rawTextOrObj;
+  if (typeof rawTextOrObj === "string") {
+    try {
+      payload = JSON.parse(rawTextOrObj);
+    } catch {
+      throw new Error("Invalid JSON file. Please pick a valid Persona or Character Card .json file.");
+    }
+  }
+  if (!isRecord(payload)) {
+    throw new Error("JSON root must be an object.");
+  }
+  const directBundle = normalizePortableBundle(payload);
+  if (directBundle) {
+    return {
+      kind: "persona_studio",
+      formatLabel: "Persona Studio JSON",
+      entries: [summarizeBundleEntry(directBundle)]
+    };
+  }
+  if (payload.type === LUMIVERSE_PERSONAS_EXPORT_TYPE && Array.isArray(payload.personas)) {
+    if (payload.version !== LUMIVERSE_PERSONAS_EXPORT_VERSION) {
+      throw new Error(`Unsupported Lumiverse persona export version: ${String(payload.version)}`);
+    }
+    const entries = [];
+    for (const rawItem of payload.personas) {
+      if (!isRecord(rawItem) || typeof rawItem.name !== "string" || !rawItem.name.trim())
+        continue;
+      const meta = isRecord(rawItem.metadata) ? rawItem.metadata : {};
+      const embedded = normalizePortableBundle(meta.persona_studio);
+      if (embedded) {
+        const mergedBundle = {
+          ...embedded,
+          persona: {
+            ...embedded.persona,
+            name: rawItem.name.trim(),
+            title: asString(rawItem.title, embedded.persona.title),
+            description: asString(rawItem.description, embedded.persona.description),
+            folder: asString(rawItem.folder, embedded.persona.folder)
+          }
+        };
+        entries.push(summarizeBundleEntry(mergedBundle));
+      } else {
+        const localAddons = Array.isArray(meta.addons) ? meta.addons.filter(isRecord) : [];
+        const globalAddons = Array.isArray(meta.attached_global_addons) ? meta.attached_global_addons.filter(isRecord) : [];
+        entries.push({
+          kind: "lumiverse_raw",
+          name: rawItem.name.trim(),
+          title: asString(rawItem.title),
+          localAddonCount: localAddons.length,
+          globalAddonCount: globalAddons.length,
+          folderCount: 0,
+          regexCount: 0,
+          hasStyle: false,
+          styleMode: null,
+          imageCount: 0,
+          extraCardFields: [],
+          lumiverseRaw: {
+            name: rawItem.name.trim(),
+            title: asString(rawItem.title),
+            description: asString(rawItem.description),
+            subjective_pronoun: asString(rawItem.subjective_pronoun),
+            objective_pronoun: asString(rawItem.objective_pronoun),
+            possessive_pronoun: asString(rawItem.possessive_pronoun),
+            reflexive_pronoun: asString(rawItem.reflexive_pronoun),
+            possessive_pronoun_standalone: asString(rawItem.possessive_pronoun_standalone),
+            folder: asString(rawItem.folder),
+            is_default: false,
+            is_narrator: rawItem.is_narrator === true,
+            metadata: deepCloneJson(meta)
+          }
+        });
+      }
+    }
+    if (entries.length === 0) {
+      throw new Error("This Lumiverse persona export contains no valid personas.");
+    }
+    return {
+      kind: "lumiverse_personas",
+      formatLabel: "Lumiverse Persona Export",
+      entries
+    };
+  }
+  if ((payload.spec === "chara_card_v2" || payload.spec === "chara_card_v3") && isRecord(payload.data)) {
+    const ext = isRecord(payload.data.extensions) ? payload.data.extensions : {};
+    const embedded = normalizePortableBundle(ext.persona_studio);
+    if (embedded) {
+      return {
+        kind: "persona_studio_card",
+        formatLabel: "Persona Studio Card (CCv2)",
+        entries: [summarizeBundleEntry(embedded)]
+      };
+    }
+    const card = normalizeCardFields(payload.data);
+    return {
+      kind: "character_card",
+      formatLabel: payload.spec === "chara_card_v3" ? "Character Card v3" : "Character Card v2",
+      entries: [
+        {
+          kind: "character_card",
+          name: card.name,
+          title: "",
+          localAddonCount: 0,
+          globalAddonCount: 0,
+          folderCount: 0,
+          regexCount: 0,
+          hasStyle: false,
+          styleMode: null,
+          imageCount: 0,
+          extraCardFields: getNonEmptyExtraCardFields(card).map((f) => f.label),
+          card
+        }
+      ]
+    };
+  }
+  if (typeof payload.name === "string" && payload.name.trim().length > 0 && (typeof payload.description === "string" || typeof payload.personality === "string" || typeof payload.scenario === "string" || typeof payload.first_mes === "string" || typeof payload.mes_example === "string")) {
+    const card = normalizeCardFields(payload);
+    return {
+      kind: "character_card",
+      formatLabel: "Character Card v1",
+      entries: [
+        {
+          kind: "character_card",
+          name: card.name,
+          title: "",
+          localAddonCount: 0,
+          globalAddonCount: 0,
+          folderCount: 0,
+          regexCount: 0,
+          hasStyle: false,
+          styleMode: null,
+          imageCount: 0,
+          extraCardFields: getNonEmptyExtraCardFields(card).map((f) => f.label),
+          card
+        }
+      ]
+    };
+  }
+  throw new Error("Unrecognized file format. Expected a Persona Studio JSON, Lumiverse Persona export, or Character Card JSON (v1/v2/v3).");
+}
+
+// src/frontend/portability-modals.ts
+function triggerJsonDownload(filename, mimeType, jsonText) {
+  try {
+    if (typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+      return false;
+    }
+    const blob = new Blob([jsonText], { type: mimeType || "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {}
+    }, 1000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function formatByteSize(bytes) {
+  if (bytes < 1024)
+    return `${bytes} B`;
+  if (bytes < 1024 * 1024)
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+function createPortabilityController(ctx, opts) {
+  let stopped = false;
+  let sequence = 0;
+  let activeModal = null;
+  let activeModalKind = null;
+  const pendingExports = new Map;
+  let lastExportResult = null;
+  let exportStatusText = "";
+  let exportStatusError = false;
+  let exportBusy = false;
+  let exportRerender = null;
+  let pendingImportAck = null;
+  let importStatusText = "";
+  let importStatusError = false;
+  let importBusy = false;
+  let importRerender = null;
+  let cachedCharacters = null;
+  let charactersLoading = false;
+  let charactersError = "";
+  function closeActiveModal() {
+    const prev = activeModal;
+    activeModal = null;
+    activeModalKind = null;
+    exportRerender = null;
+    importRerender = null;
+    try {
+      prev?.dismiss();
+    } catch {}
+  }
+  function sendImportPart(msg) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingImportAck = null;
+        reject(new Error("No response from Lumiverse while importing persona file."));
+      }, 60000);
+      pendingImportAck = {
+        id: msg.transferId,
+        index: msg.index,
+        finish: (ack) => {
+          clearTimeout(timer);
+          pendingImportAck = null;
+          resolve(ack);
+        }
+      };
+      try {
+        opts.send(msg);
+      } catch (err) {
+        clearTimeout(timer);
+        pendingImportAck = null;
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+  function buildPermBanner(required, label) {
+    const snap = opts.getSnapshot();
+    if (!snap || snap.grantedPermissions.includes(required))
+      return null;
+    return el("div", { className: "ps-banner-warn" }, [
+      el("span", { text: `${label} needs the "${required}" permission. ` }),
+      el("button", {
+        className: "ps-btn ps-btn-sm ps-btn-primary",
+        text: `Request "${required}"`,
+        attrs: { type: "button" },
+        onClick: async () => {
+          await ctx.permissions.request([required]);
+          opts.send({ type: "ps:refresh", activeChatId: ctx.getActiveChat()?.chatId ?? null });
+        }
+      })
+    ]);
+  }
+  function openExportModal(persona) {
+    closeActiveModal();
+    let format = "card_v2";
+    let includeAddonsInDescription = "all";
+    let includeStudioData = true;
+    let includeImages = true;
+    let includeGalleryImages = false;
+    exportStatusText = "";
+    exportStatusError = false;
+    exportBusy = false;
+    lastExportResult = null;
+    const modal = ctx.ui.showModal({
+      title: `Export Persona — ${persona.name}`,
+      width: 520
+    });
+    modal.onDismiss(() => {
+      if (activeModal === modal) {
+        activeModal = null;
+        activeModalKind = null;
+        exportRerender = null;
+      }
+    });
+    activeModal = modal;
+    activeModalKind = "export";
+    const renderBody = () => {
+      modal.root.innerHTML = "";
+      const snap = opts.getSnapshot();
+      const pData = snap?.store.personas[persona.id];
+      const localAddonCount = persona.localAddons.length;
+      const globalAddonCount = persona.attachedGlobalAddons.length;
+      const folderCount = pData?.addonFolders.length ?? 0;
+      const regexCount = pData?.regexRules.length ?? 0;
+      const exprCount = pData?.expressions.length ?? 0;
+      const galleryCount = pData?.gallery.length ?? 0;
+      const wrap = el("div", { className: "ps-col ps-port-modal", attrs: { "data-ps-export-modal": persona.id } });
+      wrap.appendChild(el("div", { className: "ps-port-preview" }, [
+        el("strong", { text: persona.name }),
+        persona.title ? el("span", { className: "ps-subtitle", text: persona.title }) : null,
+        el("div", {
+          className: "ps-subtitle",
+          text: `${localAddonCount} local add-on${localAddonCount === 1 ? "" : "s"} · ` + `${globalAddonCount} global add-on${globalAddonCount === 1 ? "" : "s"} · ` + `${folderCount} folder${folderCount === 1 ? "" : "s"} · ` + `${regexCount} regex${regexCount === 1 ? "" : "es"} · ` + `${exprCount} expression${exprCount === 1 ? "" : "s"} · ` + `${galleryCount} gallery image${galleryCount === 1 ? "" : "s"}`
+        })
+      ]));
+      wrap.appendChild(pillGroup("Export Format", "export-format", [
+        ["card_v2", "Character Card v2 + Persona Studio"],
+        ["lumiverse_persona", "Lumiverse Persona Export"]
+      ], format, (val) => {
+        format = val;
+        renderBody();
+      }));
+      wrap.appendChild(el("div", {
+        className: "ps-subtitle",
+        text: format === "card_v2" ? "Exports a standard chara_card_v2 JSON: upload it straight into Lumiverse Characters (or SillyTavern) with all add-ons formatted into Description, OR import it back into Persona Studio with everything intact." : "Exports a Lumiverse native lumiverse_personas v1 JSON compatible with Persona Manager bulk import and Persona Studio."
+      }));
+      if (format === "card_v2") {
+        wrap.appendChild(pillGroup("Add-ons in Card Description", "export-desc-addons", [
+          ["all", "All Add-ons"],
+          ["enabled", "Enabled Only"],
+          ["none", "None"]
+        ], includeAddonsInDescription, (val) => {
+          includeAddonsInDescription = val;
+        }));
+      }
+      wrap.appendChild(el("div", { className: "ps-setting-pair" }, [
+        togglePills("Include Studio Data (Folders, Regex, CSS)", "export-studio", includeStudioData, (v) => {
+          includeStudioData = v;
+        }),
+        togglePills("Embed Avatar & Sprites", "export-images", includeImages, (v) => {
+          includeImages = v;
+          renderBody();
+        })
+      ]));
+      if (includeImages && galleryCount > 0 && includeStudioData) {
+        wrap.appendChild(togglePills(`Embed Gallery Images (${galleryCount})`, "export-gallery", includeGalleryImages, (v) => {
+          includeGalleryImages = v;
+        }));
+      }
+      if (includeImages) {
+        const imgBanner = buildPermBanner("images", "Embedding images");
+        if (imgBanner)
+          wrap.appendChild(imgBanner);
+      }
+      wrap.appendChild(el("div", { className: "ps-row" }, [
+        el("button", {
+          className: "ps-btn ps-btn-primary",
+          attrs: {
+            type: "button",
+            "data-ps-export-download-btn": "true",
+            ...exportBusy ? { disabled: "true" } : {}
+          },
+          onClick: () => {
+            exportBusy = true;
+            exportStatusError = false;
+            exportStatusText = "Preparing persona JSON export...";
+            renderBody();
+            opts.send({
+              type: "ps:export:persona",
+              personaId: persona.id,
+              options: {
+                format,
+                includeAddonsInDescription,
+                includeImages,
+                includeGalleryImages,
+                includeStudioData
+              }
+            });
+          }
+        }, [svgIcon(EXPORT_ICON_SVG), el("span", { text: exportBusy ? "Exporting..." : "Download JSON" })]),
+        lastExportResult ? el("button", {
+          className: "ps-btn ps-btn-sm",
+          text: "Download Again",
+          attrs: { type: "button", "data-ps-export-redownload": "true" },
+          onClick: () => {
+            if (!lastExportResult)
+              return;
+            triggerJsonDownload(lastExportResult.filename, lastExportResult.mimeType, lastExportResult.jsonText);
+          }
+        }) : null,
+        lastExportResult ? el("button", {
+          className: "ps-btn ps-btn-sm",
+          text: "Copy JSON",
+          attrs: { type: "button", "data-ps-export-copy": "true" },
+          onClick: async () => {
+            if (!lastExportResult)
+              return;
+            try {
+              await navigator.clipboard.writeText(lastExportResult.jsonText);
+              exportStatusError = false;
+              exportStatusText = `Copied ${lastExportResult.filename} to clipboard.`;
+              renderBody();
+            } catch {
+              exportStatusError = true;
+              exportStatusText = "Clipboard unavailable in this browser view. Use Download Again instead.";
+              renderBody();
+            }
+          }
+        }) : null
+      ]));
+      if (exportStatusText) {
+        wrap.appendChild(el("div", {
+          className: exportStatusError ? "ps-banner-warn" : "ps-badge",
+          attrs: { role: "status", "data-ps-export-status": "true" },
+          text: exportStatusText
+        }));
+      }
+      const charSection = el("div", { className: "ps-card ps-col" }, [
+        el("strong", { text: "Convert Directly to Character Card" }),
+        el("span", {
+          className: "ps-subtitle",
+          text: "Creates a new Character Card in your Lumiverse library with your persona and attached add-ons formatted into Description."
+        }),
+        buildPermBanner("characters", "Saving as a character card"),
+        el("div", { className: "ps-row" }, [
+          el("button", {
+            className: "ps-btn",
+            attrs: {
+              type: "button",
+              "data-ps-export-to-char-btn": "true",
+              ...exportBusy ? { disabled: "true" } : {}
+            },
+            onClick: () => {
+              exportBusy = true;
+              exportStatusError = false;
+              exportStatusText = "Creating character card in Lumiverse library...";
+              renderBody();
+              opts.send({
+                type: "ps:export:to_character",
+                personaId: persona.id,
+                includeAddonsInDescription,
+                includeAvatar: includeImages
+              });
+            }
+          }, [svgIcon(CHARACTER_CARD_ICON_SVG), el("span", { text: "Save to Character Library" })])
+        ])
+      ]);
+      wrap.appendChild(charSection);
+      modal.root.appendChild(wrap);
+    };
+    exportRerender = renderBody;
+    renderBody();
+  }
+  function openImportModal() {
+    closeActiveModal();
+    let mode = "file";
+    let cardFieldMode = "description";
+    let importImages = true;
+    let importStudioData = true;
+    let switchToImported = false;
+    let charSearch = "";
+    let pickedFileName = "";
+    let pickedJsonText = "";
+    let parsedPreview = null;
+    importStatusText = "";
+    importStatusError = false;
+    importBusy = false;
+    charactersError = "";
+    const modal = ctx.ui.showModal({
+      title: "Import Persona or Character Card",
+      width: 520
+    });
+    modal.onDismiss(() => {
+      if (activeModal === modal) {
+        activeModal = null;
+        activeModalKind = null;
+        importRerender = null;
+      }
+    });
+    activeModal = modal;
+    activeModalKind = "import";
+    const renderBody = () => {
+      modal.root.innerHTML = "";
+      const wrap = el("div", { className: "ps-col ps-port-modal", attrs: { "data-ps-import-modal": "true" } });
+      wrap.appendChild(pillGroup("Source", "import-source", [
+        ["file", "JSON File"],
+        ["character", "Character Library"]
+      ], mode, (val) => {
+        mode = val;
+        importStatusText = "";
+        importStatusError = false;
+        if (mode === "character" && !cachedCharacters && !charactersLoading) {
+          if (opts.getSnapshot()?.grantedPermissions.includes("characters")) {
+            charactersLoading = true;
+            opts.send({ type: "ps:import:list_characters" });
+          }
+        }
+        renderBody();
+      }));
+      const personasPermBanner = buildPermBanner("personas", "Importing personas");
+      if (personasPermBanner)
+        wrap.appendChild(personasPermBanner);
+      if (mode === "file") {
+        wrap.appendChild(el("div", { className: "ps-row" }, [
+          el("button", {
+            className: "ps-btn ps-btn-primary",
+            attrs: {
+              type: "button",
+              "data-ps-import-pick-btn": "true",
+              ...importBusy ? { disabled: "true" } : {}
+            },
+            onClick: async () => {
+              try {
+                const files = await ctx.uploads.pickFile({
+                  accept: [".json", "application/json"],
+                  multiple: false
+                });
+                if (files.length === 0 || stopped)
+                  return;
+                const file = files[0];
+                const text = new TextDecoder("utf-8").decode(file.bytes);
+                const parsed = parseImportedPersonaFile(text);
+                pickedFileName = file.name;
+                pickedJsonText = text;
+                parsedPreview = parsed;
+                importStatusError = false;
+                importStatusText = `Ready to import ${parsed.formatLabel}.`;
+                renderBody();
+              } catch (err) {
+                pickedFileName = "";
+                pickedJsonText = "";
+                parsedPreview = null;
+                importStatusError = true;
+                importStatusText = err instanceof Error ? err.message : String(err);
+                renderBody();
+              }
+            }
+          }, [svgIcon(IMPORT_ICON_SVG), el("span", { text: pickedFileName ? "Choose Different JSON" : "Choose JSON File" })]),
+          pickedFileName ? el("span", { className: "ps-subtitle", text: pickedFileName }) : null
+        ]));
+        wrap.appendChild(el("div", {
+          className: "ps-subtitle",
+          text: "Supports Persona Studio JSON, Lumiverse Persona exports (with add-ons), and Character Card JSON (v1 / v2 / v3)."
+        }));
+        if (parsedPreview) {
+          const previewCard = el("div", { className: "ps-port-preview ps-col", attrs: { "data-ps-import-preview": parsedPreview.kind } }, [
+            el("div", { className: "ps-row" }, [
+              el("span", { className: "ps-badge", text: parsedPreview.formatLabel }),
+              el("span", {
+                className: "ps-subtitle",
+                text: `${parsedPreview.entries.length} entr${parsedPreview.entries.length === 1 ? "y" : "ies"}`
+              })
+            ]),
+            ...parsedPreview.entries.slice(0, 5).map((entry) => {
+              const details = [];
+              if (entry.localAddonCount > 0)
+                details.push(`${entry.localAddonCount} local add-on(s)`);
+              if (entry.globalAddonCount > 0)
+                details.push(`${entry.globalAddonCount} global add-on(s)`);
+              if (entry.folderCount > 0)
+                details.push(`${entry.folderCount} folder(s)`);
+              if (entry.regexCount > 0)
+                details.push(`${entry.regexCount} regex(es)`);
+              if (entry.hasStyle) {
+                details.push(entry.styleMode === "box_studio" ? "Box Studio style" : "custom CSS / sig");
+              }
+              if (entry.imageCount > 0)
+                details.push(`${entry.imageCount} image(s)`);
+              if (entry.extraCardFields.length > 0) {
+                details.push(`card fields: ${entry.extraCardFields.join(", ")}`);
+              }
+              return el("div", { className: "ps-col", attrs: { style: "gap:2px" } }, [
+                el("strong", { text: entry.title ? `${entry.name} — ${entry.title}` : entry.name }),
+                details.length > 0 ? el("span", { className: "ps-subtitle", text: details.join(" · ") }) : null
+              ]);
+            }),
+            parsedPreview.entries.length > 5 ? el("span", { className: "ps-subtitle", text: `…and ${parsedPreview.entries.length - 5} more.` }) : null
+          ]);
+          wrap.appendChild(previewCard);
+          const hasCardEntries = parsedPreview.entries.some((e) => e.kind === "character_card");
+          const hasBundleEntries = parsedPreview.entries.some((e) => e.kind === "bundle");
+          if (hasCardEntries) {
+            wrap.appendChild(pillGroup("Extra Character Card Fields", "import-card-mode", [
+              ["description", "Merge into Description"],
+              ["addons", "Turn into Local Add-ons"]
+            ], cardFieldMode, (val) => {
+              cardFieldMode = val;
+            }));
+          }
+          if (hasBundleEntries) {
+            wrap.appendChild(el("div", { className: "ps-setting-pair" }, [
+              togglePills("Import Studio Data", "import-studio", importStudioData, (v) => {
+                importStudioData = v;
+              }),
+              togglePills("Import Embedded Images", "import-images", importImages, (v) => {
+                importImages = v;
+              })
+            ]));
+          }
+          wrap.appendChild(togglePills("Switch to Imported Persona", "import-switch", switchToImported, (v) => {
+            switchToImported = v;
+          }));
+          wrap.appendChild(el("div", { className: "ps-row" }, [
+            el("button", {
+              className: "ps-btn ps-btn-primary",
+              attrs: {
+                type: "button",
+                "data-ps-import-confirm-btn": "true",
+                ...importBusy ? { disabled: "true" } : {}
+              },
+              onClick: async () => {
+                if (!pickedJsonText || importBusy)
+                  return;
+                importBusy = true;
+                importStatusError = false;
+                importStatusText = "Importing persona...";
+                renderBody();
+                try {
+                  const transferId = `imp_${Date.now()}_${++sequence}`;
+                  const totalParts = Math.max(1, Math.ceil(pickedJsonText.length / JSON_TRANSFER_PART_CHARS));
+                  let lastAck = null;
+                  for (let i = 0;i < totalParts; i += 1) {
+                    if (stopped)
+                      return;
+                    if (totalParts > 1) {
+                      importStatusText = `Sending part ${i + 1} of ${totalParts}...`;
+                      renderBody();
+                    }
+                    const start = i * JSON_TRANSFER_PART_CHARS;
+                    lastAck = await sendImportPart({
+                      type: "ps:import:part",
+                      transferId,
+                      index: i,
+                      last: i === totalParts - 1,
+                      data: pickedJsonText.slice(start, start + JSON_TRANSFER_PART_CHARS),
+                      cardFieldMode,
+                      importImages,
+                      importStudioData,
+                      switchToImported
+                    });
+                    if (lastAck.error) {
+                      throw new Error(lastAck.error);
+                    }
+                  }
+                  importStatusError = false;
+                  importStatusText = lastAck?.summary || "Imported persona successfully.";
+                  pickedJsonText = "";
+                  pickedFileName = "";
+                  parsedPreview = null;
+                } catch (err) {
+                  importStatusError = true;
+                  importStatusText = err instanceof Error ? err.message : String(err);
+                } finally {
+                  importBusy = false;
+                  if (!stopped)
+                    renderBody();
+                }
+              }
+            }, [svgIcon(IMPORT_ICON_SVG), el("span", { text: importBusy ? "Importing..." : "Import Persona" })])
+          ]));
+        }
+      } else {
+        const charsPermBanner = buildPermBanner("characters", "Reading your Character Library");
+        if (charsPermBanner)
+          wrap.appendChild(charsPermBanner);
+        wrap.appendChild(pillGroup("Extra Character Card Fields", "import-char-mode", [
+          ["description", "Merge into Description"],
+          ["addons", "Turn into Local Add-ons"]
+        ], cardFieldMode, (val) => {
+          cardFieldMode = val;
+        }));
+        wrap.appendChild(el("div", { className: "ps-setting-pair" }, [
+          togglePills("Copy Card Avatar", "import-char-avatar", importImages, (v) => {
+            importImages = v;
+          }),
+          togglePills("Switch to Imported Persona", "import-char-switch", switchToImported, (v) => {
+            switchToImported = v;
+          })
+        ]));
+        const searchInput = el("input", {
+          className: "ps-input",
+          attrs: { type: "text", placeholder: "Search character cards...", value: charSearch },
+          onInput: (ev) => {
+            charSearch = ev.target.value;
+            renderCharList();
+          }
+        });
+        searchInput.value = charSearch;
+        const listHost = el("div", { className: "ps-char-list", attrs: { "data-ps-import-char-list": "true" } });
+        const renderCharList = () => {
+          listHost.innerHTML = "";
+          if (charactersLoading) {
+            listHost.appendChild(el("div", { className: "ps-empty", text: "Loading character cards..." }));
+            return;
+          }
+          if (charactersError) {
+            listHost.appendChild(el("div", { className: "ps-banner-warn", text: charactersError }));
+            return;
+          }
+          const q = charSearch.trim().toLowerCase();
+          const filtered = (cachedCharacters ?? []).filter((c) => !q || c.name.toLowerCase().includes(q) || c.tags.some((t) => t.toLowerCase().includes(q)));
+          if (filtered.length === 0) {
+            listHost.appendChild(el("div", {
+              className: "ps-empty",
+              text: cachedCharacters ? "No matching character cards found." : "Grant permission or refresh to list characters."
+            }));
+            return;
+          }
+          for (const ch of filtered) {
+            listHost.appendChild(el("div", { className: "ps-char-row", attrs: { "data-ps-import-char-id": ch.id } }, [
+              el("div", { className: "ps-col", attrs: { style: "gap:2px;min-width:0;flex:1" } }, [
+                el("strong", { text: ch.name }),
+                ch.extraFields.length > 0 ? el("span", { className: "ps-subtitle", text: `Extra fields: ${ch.extraFields.join(", ")}` }) : ch.descriptionPreview ? el("span", { className: "ps-subtitle", text: ch.descriptionPreview }) : null
+              ]),
+              el("button", {
+                className: "ps-btn ps-btn-sm ps-btn-primary",
+                text: "Convert",
+                attrs: {
+                  type: "button",
+                  "data-ps-convert-char-btn": ch.id,
+                  ...importBusy ? { disabled: "true" } : {}
+                },
+                onClick: () => {
+                  importBusy = true;
+                  importStatusError = false;
+                  importStatusText = `Converting "${ch.name}" to persona...`;
+                  renderBody();
+                  opts.send({
+                    type: "ps:import:from_character",
+                    characterId: ch.id,
+                    cardFieldMode,
+                    importAvatar: importImages,
+                    switchToImported
+                  });
+                }
+              })
+            ]));
+          }
+        };
+        wrap.appendChild(el("div", { className: "ps-row" }, [
+          searchInput,
+          el("button", {
+            className: "ps-btn ps-btn-sm",
+            text: "Refresh",
+            attrs: { type: "button" },
+            onClick: () => {
+              charactersLoading = true;
+              charactersError = "";
+              opts.send({ type: "ps:import:list_characters" });
+              renderBody();
+            }
+          })
+        ]));
+        renderCharList();
+        wrap.appendChild(listHost);
+      }
+      if (importStatusText) {
+        wrap.appendChild(el("div", {
+          className: importStatusError ? "ps-banner-warn" : "ps-badge",
+          attrs: { role: "status", "data-ps-import-status": "true" },
+          text: importStatusText
+        }));
+      }
+      modal.root.appendChild(wrap);
+    };
+    importRerender = renderBody;
+    renderBody();
+  }
+  function handleExportStart(msg) {
+    pendingExports.set(msg.exportId, {
+      exportId: msg.exportId,
+      filename: msg.filename,
+      mimeType: msg.mimeType,
+      totalParts: msg.totalParts,
+      byteLength: msg.byteLength,
+      summary: msg.summary,
+      pieces: []
+    });
+    if (activeModalKind === "export") {
+      exportStatusError = false;
+      exportStatusText = `Downloading ${msg.filename} (${formatByteSize(msg.byteLength)})...`;
+      exportRerender?.();
+    }
+  }
+  function handleExportPart(msg) {
+    const entry = pendingExports.get(msg.exportId);
+    if (!entry)
+      return;
+    entry.pieces[msg.index] = msg.data;
+    if (!msg.last)
+      return;
+    pendingExports.delete(msg.exportId);
+    const jsonText = entry.pieces.join("");
+    lastExportResult = {
+      filename: entry.filename,
+      mimeType: entry.mimeType,
+      jsonText,
+      summary: entry.summary
+    };
+    exportBusy = false;
+    const downloaded = triggerJsonDownload(entry.filename, entry.mimeType, jsonText);
+    exportStatusError = false;
+    exportStatusText = downloaded ? `${entry.summary} Saved ${entry.filename}.` : `${entry.summary} Click Copy JSON or Download Again to save ${entry.filename}.`;
+    exportRerender?.();
+  }
+  function handleImportAck(msg) {
+    if (pendingImportAck?.id === msg.transferId && pendingImportAck.index === msg.index) {
+      pendingImportAck.finish(msg);
+    }
+  }
+  function handleCharactersList(characters) {
+    cachedCharacters = characters;
+    charactersLoading = false;
+    charactersError = "";
+    importRerender?.();
+  }
+  function handleSnapshotNotice(notice) {
+    if (!notice)
+      return;
+    if (activeModalKind === "export" && exportBusy && /Character Library/i.test(notice)) {
+      exportBusy = false;
+      exportStatusError = false;
+      exportStatusText = notice;
+      exportRerender?.();
+    } else if (activeModalKind === "import" && importBusy && /Converted card|Imported "/i.test(notice)) {
+      importBusy = false;
+      importStatusError = false;
+      importStatusText = notice;
+      importRerender?.();
+    } else if (activeModalKind === "import" && importRerender && !cachedCharacters) {
+      importRerender();
+    }
+  }
+  function handleError(action, message) {
+    if (action === "ps:export:persona" || action === "ps:export:to_character") {
+      exportBusy = false;
+      exportStatusError = true;
+      exportStatusText = message;
+      exportRerender?.();
+    } else if (action === "ps:import:list_characters") {
+      charactersLoading = false;
+      charactersError = message;
+      importRerender?.();
+    } else if (action === "ps:import:from_character") {
+      importBusy = false;
+      importStatusError = true;
+      importStatusText = message;
+      importRerender?.();
+    }
+  }
+  return {
+    openExportModal,
+    openImportModal,
+    handleExportStart,
+    handleExportPart,
+    handleImportAck,
+    handleCharactersList,
+    handleSnapshotNotice,
+    handleError,
+    destroy() {
+      stopped = true;
+      pendingExports.clear();
+      pendingImportAck?.finish({
+        type: "ps:import:ack",
+        transferId: pendingImportAck.id,
+        index: pendingImportAck.index,
+        error: "Extension closed."
+      });
+      closeActiveModal();
+    }
+  };
+}
+
 // src/frontend/box-studio-modal.ts
 var PREVIEW_MESSAGE_ID = "ps-box-studio-preview";
 var FRAME_LABELS = [
@@ -5300,7 +6431,67 @@ function createStudioPanel(ctx, callbacks) {
   }));
   const editorRoots = new Map;
   const editorRenderedPersona = new WeakMap;
+  const editorActionMounts = new Map;
+  function cleanupPersonaEditorActions(root) {
+    const existing = editorActionMounts.get(root);
+    if (existing) {
+      existing.group.remove();
+      editorActionMounts.delete(root);
+    }
+  }
+  function syncPersonaEditorActions(root, personaId) {
+    const editorEl = root.closest('[class*="editor" i]');
+    const actionsEl = editorEl?.querySelector(':scope > [class*="actions" i]') ?? editorEl?.querySelector('[class*="actions" i]') ?? null;
+    if (!actionsEl) {
+      cleanupPersonaEditorActions(root);
+      return;
+    }
+    const existing = editorActionMounts.get(root);
+    if (existing && existing.actionsEl === actionsEl && existing.personaId === personaId && existing.group.isConnected) {
+      return;
+    }
+    cleanupPersonaEditorActions(root);
+    const exportBtn = el("button", {
+      className: "ps-editor-action-btn",
+      attrs: {
+        type: "button",
+        title: "Export Persona / Convert to Character Card",
+        "aria-label": "Export Persona",
+        "data-ps-editor-export": personaId
+      },
+      onClick: (ev) => {
+        ev.stopPropagation();
+        const snap = callbacks.getSnapshot();
+        const persona = snap?.personas.find((p) => p.id === personaId);
+        if (persona)
+          callbacks.openExportModal(persona);
+      }
+    }, [svgIcon(EXPORT_ICON_SVG)]);
+    const importBtn = el("button", {
+      className: "ps-editor-action-btn",
+      attrs: {
+        type: "button",
+        title: "Import Persona or Character Card",
+        "aria-label": "Import Persona or Character Card",
+        "data-ps-editor-import": personaId
+      },
+      onClick: (ev) => {
+        ev.stopPropagation();
+        callbacks.openImportModal();
+      }
+    }, [svgIcon(IMPORT_ICON_SVG)]);
+    const group = el("span", {
+      className: "ps-editor-action-group",
+      attrs: {
+        "data-spindle-ext": EXTENSION_ID,
+        "data-ps-editor-actions": personaId
+      }
+    }, [exportBtn, importBtn]);
+    actionsEl.appendChild(group);
+    editorActionMounts.set(root, { group, personaId, actionsEl });
+  }
   function renderPersonaEditorIcons(root, personaId) {
+    syncPersonaEditorActions(root, personaId);
     if (editorRenderedPersona.get(root) === personaId && root.querySelector(".ps-editor-icon-grid") !== null) {
       return;
     }
@@ -5373,6 +6564,7 @@ function createStudioPanel(ctx, callbacks) {
       editorRoots.set(root, personaId);
       renderPersonaEditorIcons(root, personaId);
       return () => {
+        cleanupPersonaEditorActions(root);
         editorRoots.delete(root);
         editorRenderedPersona.delete(root);
       };
@@ -6468,12 +7660,35 @@ function createStudioPanel(ctx, callbacks) {
     })));
     if (persona)
       personaSelect.value = persona.id;
+    const headerActions = el("div", { className: "ps-row" }, [
+      snapshot.personas.length > 0 ? personaSelect : null,
+      persona ? el("button", {
+        className: "ps-btn ps-btn-icon",
+        attrs: {
+          type: "button",
+          title: "Export Persona / Convert to Character Card",
+          "aria-label": "Export Persona",
+          "data-ps-drawer-export": persona.id
+        },
+        onClick: () => callbacks.openExportModal(persona)
+      }, [svgIcon(EXPORT_ICON_SVG)]) : null,
+      el("button", {
+        className: "ps-btn ps-btn-icon",
+        attrs: {
+          type: "button",
+          title: "Import Persona or Character Card",
+          "aria-label": "Import Persona or Character Card",
+          "data-ps-drawer-import": "true"
+        },
+        onClick: () => callbacks.openImportModal()
+      }, [svgIcon(IMPORT_ICON_SVG)])
+    ]);
     container.appendChild(el("div", { className: "ps-header" }, [
       el("h2", { className: "ps-title" }, [
         svgIcon(STUDIO_ICON_SVG),
         el("span", { text: "Persona Studio" })
       ]),
-      snapshot.personas.length > 0 ? personaSelect : null
+      headerActions
     ]));
     if (savedPersonaId && savedPersonaId === persona?.id && statusNotice && !styleDrafts.has(savedPersonaId)) {
       const receipt = el("div", { className: "ps-badge", text: statusNotice });
@@ -6489,7 +7704,7 @@ function createStudioPanel(ctx, callbacks) {
     if (!persona) {
       container.appendChild(el("div", {
         className: "ps-empty",
-        text: "No personas found yet. Create a persona in Lumiverse's Personas tab first."
+        text: "No personas found yet. Create a persona in Lumiverse's Personas tab first, or import one above."
       }));
       root.appendChild(container);
       return;
@@ -6552,6 +7767,9 @@ function createStudioPanel(ctx, callbacks) {
     activeBoxModal?.close();
     activeBoxModal = null;
     clearPreviewSignature();
+    for (const root of [...editorActionMounts.keys()]) {
+      cleanupPersonaEditorActions(root);
+    }
     for (const dispose of disposers.splice(0)) {
       dispose();
     }
@@ -6671,9 +7889,9 @@ function createImageUploads(ctx) {
   return {
     pick,
     status(kind, persona) {
-      for (const node of outputs.keys())
-        if (!node.isConnected)
-          outputs.delete(node);
+      for (const node2 of outputs.keys())
+        if (!node2.isConnected)
+          outputs.delete(node2);
       const node = el("div", {
         className: "ps-upload-status",
         attrs: { role: "status" },
@@ -6707,6 +7925,10 @@ function setup(ctx) {
   let studioPanel = null;
   const uploads = createImageUploads(ctx);
   disposers.push(uploads.destroy);
+  const portability = createPortabilityController(ctx, {
+    getSnapshot: () => latestSnapshot,
+    send
+  });
   const addonFoldersEnhancer = createAddonFoldersEnhancer(ctx, {
     getSnapshot: () => latestSnapshot,
     send,
@@ -6732,6 +7954,12 @@ function setup(ctx) {
     send,
     openGalleryModal: (personaId) => {
       chatIntegration.openGalleryAndAvatarModal(personaId);
+    },
+    openExportModal: (persona) => {
+      portability.openExportModal(persona);
+    },
+    openImportModal: () => {
+      portability.openImportModal();
     }
   });
   const applySnapshot = (snapshot, notice, styleSaveId) => {
@@ -6739,6 +7967,7 @@ function setup(ctx) {
     chatIntegration.syncFromSnapshot(snapshot);
     studioPanel?.render(snapshot, notice, styleSaveId ? { id: styleSaveId, ok: true } : undefined);
     addonFoldersEnhancer.syncFromSnapshot(snapshot);
+    portability.handleSnapshotNotice(notice);
   };
   disposers.push(ctx.onBackendMessage((raw) => {
     if (!isBackendMessage(raw))
@@ -6746,6 +7975,18 @@ function setup(ctx) {
     switch (raw.type) {
       case "ps:upload:ack":
         uploads.acknowledge(raw);
+        break;
+      case "ps:export:start":
+        portability.handleExportStart(raw);
+        break;
+      case "ps:export:part":
+        portability.handleExportPart(raw);
+        break;
+      case "ps:import:ack":
+        portability.handleImportAck(raw);
+        break;
+      case "ps:characters":
+        portability.handleCharactersList(raw.characters);
         break;
       case "ps:snapshot":
         if (raw.regexSavedFor)
@@ -6764,6 +8005,7 @@ function setup(ctx) {
         }
         break;
       case "ps:error":
+        portability.handleError(raw.action, raw.message);
         if (latestSnapshot) {
           studioPanel?.render(latestSnapshot, `Error (${raw.action}): ${raw.message}`, raw.styleSaveId ? { id: raw.styleSaveId, ok: false } : undefined);
         }
@@ -6791,6 +8033,7 @@ function setup(ctx) {
     for (const dispose of disposers.splice(0)) {
       dispose();
     }
+    portability.destroy();
     addonFoldersEnhancer.destroy();
     chatIntegration.destroy();
     studioPanel?.destroy();

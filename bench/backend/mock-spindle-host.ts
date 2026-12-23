@@ -1082,9 +1082,12 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
       },
     },
     characters: {
-      async list() {
+      async list(opts?: { limit?: number; offset?: number }) {
         requirePermission("characters", "spindle.characters.list");
-        return structuredClone([...characters.values()]);
+        const all = structuredClone([...characters.values()]);
+        const offset = opts?.offset ?? 0;
+        const limit = opts?.limit ?? 200;
+        return { data: all.slice(offset, offset + limit), total: all.length };
       },
       async get(id: string) {
         requirePermission("characters", "spindle.characters.get");
@@ -1093,9 +1096,53 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
       async create(input: Record<string, unknown>) {
         requirePermission("characters", "spindle.characters.create");
         const id = crypto.randomUUID();
-        const created = { id, name: String(input.name ?? "Unnamed"), ...input } as unknown as CharacterDTO;
+        const created = {
+          id,
+          name: String(input.name ?? "Unnamed"),
+          description: "",
+          personality: "",
+          scenario: "",
+          first_mes: "",
+          mes_example: "",
+          creator_notes: "",
+          system_prompt: "",
+          post_history_instructions: "",
+          tags: [],
+          alternate_greetings: [],
+          creator: "",
+          image_id: null,
+          world_book_ids: [],
+          extensions: {},
+          created_at: Math.floor(Date.now() / 1000),
+          updated_at: Math.floor(Date.now() / 1000),
+          ...input,
+        } as unknown as CharacterDTO;
         characters.set(id, created);
         return structuredClone(created);
+      },
+      async setAvatar(id: string, avatar: { data: Uint8Array; filename?: string; mime_type?: string }) {
+        requirePermission("characters", "spindle.characters.setAvatar");
+        const prev = characters.get(id);
+        if (!prev) throw new Error(`Character not found: ${id}`);
+        const imageId = `img_${crypto.randomUUID().slice(0, 8)}`;
+        const dto: ImageDTO = {
+          id: imageId,
+          original_filename: avatar.filename ?? `${imageId}.png`,
+          mime_type: avatar.mime_type ?? "image/png",
+          width: 512,
+          height: 512,
+          has_thumbnail: true,
+          url: `/api/v1/images/${imageId}`,
+          specificity: "full",
+          owner_extension_identifier: manifest.identifier,
+          owner_character_id: id,
+          owner_chat_id: null,
+          created_at: Math.floor(Date.now() / 1000),
+        };
+        storedImages.set(imageId, { dto, bytes: new Uint8Array(avatar.data) });
+        const next = { ...prev, image_id: imageId, updated_at: Math.floor(Date.now() / 1000) } as CharacterDTO;
+        characters.set(id, next);
+        return structuredClone(next);
       },
       async update(id: string, input: Record<string, unknown>) {
         requirePermission("characters", "spindle.characters.update");
@@ -1598,7 +1645,12 @@ export function createSpindleBackendBench(options: SpindleBackendBenchOptions): 
           owner_chat_id: null,
           created_at: Math.floor(Date.now() / 1000),
         };
-        storedImages.set(id, { dto, bytes: new TextEncoder().encode(dataUrl) });
+        const commaIdx = dataUrl.indexOf(",");
+        const rawBytes =
+          commaIdx !== -1 && dataUrl.slice(0, commaIdx).includes(";base64")
+            ? new Uint8Array(Buffer.from(dataUrl.slice(commaIdx + 1), "base64"))
+            : new TextEncoder().encode(dataUrl);
+        storedImages.set(id, { dto, bytes: rawBytes });
         return structuredClone(dto);
       },
       async delete(imageId: string) {

@@ -6,6 +6,7 @@ import {
 } from "./shared/types";
 import { createAddonFoldersEnhancer } from "./frontend/addon-folders-enhancer";
 import { createChatIntegration, type StudioTabId } from "./frontend/chat-integration";
+import { createPortabilityController } from "./frontend/portability-modals";
 import { createStudioPanel } from "./frontend/studio-panel";
 import { createImageUploads } from "./frontend/image-uploads";
 import { PERSONA_STUDIO_CSS } from "./frontend/styles";
@@ -26,6 +27,11 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
   let studioPanel: ReturnType<typeof createStudioPanel> | null = null;
   const uploads = createImageUploads(ctx);
   disposers.push(uploads.destroy);
+
+  const portability = createPortabilityController(ctx, {
+    getSnapshot: () => latestSnapshot,
+    send,
+  });
 
   const addonFoldersEnhancer = createAddonFoldersEnhancer(ctx, {
     getSnapshot: () => latestSnapshot,
@@ -56,6 +62,12 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
     openGalleryModal: (personaId: string) => {
       chatIntegration.openGalleryAndAvatarModal(personaId);
     },
+    openExportModal: (persona) => {
+      portability.openExportModal(persona);
+    },
+    openImportModal: () => {
+      portability.openImportModal();
+    },
   });
 
   const applySnapshot = (snapshot: PersonaStudioSnapshot, notice?: string, styleSaveId?: string) => {
@@ -63,6 +75,7 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
     chatIntegration.syncFromSnapshot(snapshot);
     studioPanel?.render(snapshot, notice, styleSaveId ? { id: styleSaveId, ok: true } : undefined);
     addonFoldersEnhancer.syncFromSnapshot(snapshot);
+    portability.handleSnapshotNotice(notice);
   };
 
   // Backend IPC listener
@@ -72,6 +85,18 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
       switch (raw.type) {
         case "ps:upload:ack":
           uploads.acknowledge(raw);
+          break;
+        case "ps:export:start":
+          portability.handleExportStart(raw);
+          break;
+        case "ps:export:part":
+          portability.handleExportPart(raw);
+          break;
+        case "ps:import:ack":
+          portability.handleImportAck(raw);
+          break;
+        case "ps:characters":
+          portability.handleCharactersList(raw.characters);
           break;
         case "ps:snapshot":
           if (raw.regexSavedFor) studioPanel?.regexSaved(raw.regexSavedFor);
@@ -89,6 +114,7 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
           }
           break;
         case "ps:error":
+          portability.handleError(raw.action, raw.message);
           if (latestSnapshot) {
             studioPanel?.render(
               latestSnapshot,
@@ -130,6 +156,7 @@ export function setup(ctx: SpindleFrontendContext): SpindleFrontendTeardown {
     for (const dispose of disposers.splice(0)) {
       dispose();
     }
+    portability.destroy();
     addonFoldersEnhancer.destroy();
     chatIntegration.destroy();
     studioPanel?.destroy();
